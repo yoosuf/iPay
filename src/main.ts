@@ -2,12 +2,26 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { AppModule } from './app.module';
+import { GlobalHttpExceptionFilter } from './common/filters/http-exception.filter';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
   const app = await NestFactory.create(AppModule, {
     rawBody: true, // Enables raw buffer on req.rawBody for cryptographic HMAC webhook verification
   });
+
+  // Enable graceful shutdown for Kubernetes SIGTERM / SIGINT
+  app.enableShutdownHooks();
+
+  // Production CORS configuration
+  app.enableCors({
+    origin: process.env.CORS_ALLOWED_ORIGINS?.split(',') || '*',
+    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
+    credentials: true,
+  });
+
+  // Global RFC 7807 Problem Details Exception Filter
+  app.useGlobalFilters(new GlobalHttpExceptionFilter());
 
   // Global Validation
   app.useGlobalPipes(

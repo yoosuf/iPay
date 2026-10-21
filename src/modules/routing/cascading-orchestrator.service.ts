@@ -1,4 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import { SmartRoutingService } from './smart-routing.service';
 import { CircuitBreakerService } from './circuit-breaker.service';
 import { PaymentGatewayFactory } from '../gateways/factory/payment-gateway.factory';
@@ -6,6 +8,8 @@ import {
   GatewaySaleRequest,
   GatewayPaymentResult,
 } from '../gateways/interfaces/payment-gateway-adapter.interface';
+import { PaymentTransactionEntity } from '../../database/entities/payment-transaction.entity';
+import { CascadeAttemptEntity } from '../../database/entities/cascade-attempt.entity';
 
 export interface CascadeAuditRecord {
   attemptNumber: number;
@@ -52,6 +56,12 @@ export class CascadingOrchestratorService {
     private readonly smartRouting: SmartRoutingService,
     private readonly gatewayFactory: PaymentGatewayFactory,
     private readonly circuitBreaker: CircuitBreakerService,
+    @Optional()
+    @InjectRepository(PaymentTransactionEntity)
+    private readonly txRepo?: Repository<PaymentTransactionEntity>,
+    @Optional()
+    @InjectRepository(CascadeAttemptEntity)
+    private readonly cascadeRepo?: Repository<CascadeAttemptEntity>,
   ) {}
 
   async executeCharge(request: GatewaySaleRequest): Promise<OrchestratedPaymentResponse> {
@@ -125,6 +135,55 @@ export class CascadingOrchestratorService {
     const finalGateway = successfulGateway;
     const wasCascaded = auditLog.length > 1 && isSuccess;
 
+    // Persist to PostgreSQL if database repository is available
+    if (this.txRepo) {
+      try {
+        const txRecord = this.txRepo.create({
+          tenantId: '00000000-0000-0000-0000-000000000001',
+          merchantAccountId: '00000000-0000-0000-0000-000000000002',
+          transactionReference: request.transactionReference,
+          idempotencyKey: request.idempotencyKey,
+          amount: request.amount,
+          currency: request.currency,
+          channel: request.channel,
+          gatewayCode: finalGateway,
+          gatewayTransactionId: lastResult?.gatewayTransactionId,
+          status: isSuccess ? 'CAPTURED' : lastResult?.status || 'DECLINED',
+          customerEmail: request.customerEmail,
+          customerReference: request.customerReference,
+          errorCode: lastResult?.normalizedErrorCode,
+          errorMessage: lastResult?.rawResponseMessage,
+          metadata: {
+            routingPlan: plan.ruleMatched,
+            wasCascaded,
+            cardSummary: lastResult?.cardDetails,
+          },
+        });
+
+        const savedTx = await this.txRepo.save(txRecord);
+
+        if (this.cascadeRepo && auditLog.length > 0) {
+          const attempts = auditLog.map((audit) =>
+            this.cascadeRepo!.create({
+              paymentTransactionId: savedTx.id,
+              attemptNumber: audit.attemptNumber,
+              gatewayCode: audit.gatewayCode,
+              status: audit.status,
+              rawResponseCode: audit.rawResponseCode,
+              normalizedErrorCode: audit.normalizedErrorCode,
+              latencyMs: audit.latencyMs,
+            }),
+          );
+          await this.cascadeRepo.save(attempts);
+        }
+        this.logger.log(
+          `💾 [Persistence] Transaction & ${auditLog.length} cascade attempts recorded to PostgreSQL: ref=${request.transactionReference}`,
+        );
+      } catch (dbErr) {
+        this.logger.error(`Database persistence failed: ${(dbErr as Error).message}`);
+      }
+    }
+
     return {
       success: isSuccess,
       status: lastResult?.status || 'FAILED',
@@ -149,3 +208,4 @@ export class CascadingOrchestratorService {
     };
   }
 }
+

@@ -6,13 +6,16 @@ import {
   BadRequestException,
   HttpCode,
   HttpStatus,
+  UseInterceptors,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiHeader } from '@nestjs/swagger';
 import { CreateChargeDto } from '../dto/create-charge.dto';
 import { CascadingOrchestratorService } from '../../routing/cascading-orchestrator.service';
+import { IdempotencyInterceptor } from '../../../common/interceptors/idempotency.interceptor';
 
 @ApiTags('Payments & Smart Routing')
 @Controller('api/v1/payments')
+@UseInterceptors(IdempotencyInterceptor)
 export class ChargesController {
   constructor(
     private readonly cascadingOrchestrator: CascadingOrchestratorService,
