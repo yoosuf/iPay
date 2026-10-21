@@ -2,7 +2,7 @@
 
 ## 1. Multi-Tenant Architecture & Context Resolution
 
-The Payment Service is strictly multi-tenant. Every transaction, credential, and rule is scoped to a `Tenant` and `MerchantAccount`.
+The Universal Payment Service is strictly multi-tenant. Every transaction, credential, routing rule, and customer payment method is isolated and scoped to a `Tenant` and `MerchantAccount`.
 
 ```mermaid
 flowchart TD
@@ -16,23 +16,24 @@ flowchart TD
     GUARD --> DB
     GUARD -->|Hydrates Tenant Context| CTX
     CTX --> HANDLER
-    HANDLER -->|Queries Scoped by tenant_id| DB
+    HANDLER -->|Queries Strictly Scoped by tenant_id| DB
 ```
 
 ### Context Propagation
 The service uses Node.js `AsyncLocalStorage` via a NestJS Interceptor. Once authenticated:
-- Every query automatically appends `WHERE tenant_id = :tenantId`.
-- Cross-tenant data leakage is structurally impossible at the repository level.
+- Every database query automatically appends `WHERE tenant_id = :tenantId`.
+- Cross-tenant data leakage is structurally impossible at the repository and ORM level.
+- Multi-merchant accounts within the same tenant are partitioned by `merchant_account_id`.
 
 ---
 
-## 2. Authentication Strategies
+## 2. Universal Authentication Strategies
 
-| Method | Audience | Mechanism | Lifecycle |
+| Method | Target Audience | Mechanism | Lifecycle |
 |---|---|---|---|
-| **OAuth2 Client Credentials** | Enterprise Integrators (e.g. ByondPro ERP) | `POST /api/v1/oauth2/token` with `client_id` + `client_secret` → Signed JWT | 1 hour TTL |
-| **API Keys** | Server-to-Server Microservices | `X-API-Key: sk_live_...` verified against SHA-256 hashed keys in DB | Revocable, scoped permissions |
-| **Signed Session Tokens** | Browser Checkout & Donation Widgets | Ephemeral HMAC-SHA256 signed token generated on backend, passed to frontend | 15 minute TTL |
+| **OAuth2 Client Credentials** | Backend Microservices & Enterprise Systems | `POST /api/v1/oauth2/token` with `client_id` + `client_secret` → Signed JWT | 1 hour TTL |
+| **API Keys** | Server-to-Server Integrations | `X-API-Key: sk_live_...` verified against SHA-256 hashed keys in DB | Revocable, scoped permissions |
+| **Signed Ephemeral Session Tokens** | Client Frontend Checkouts, Mobile SDKs & Widgets | Ephemeral HMAC-SHA256 signed token generated on backend, passed to frontend | 15 minute TTL |
 
 ---
 
@@ -42,7 +43,7 @@ The payment service is architected to remain within **PCI-DSS SAQ A / SAQ A-EP**
 
 1. **Zero Raw Cardholder Data (CHD):**
    - The application **never** stores, logs, or transmits raw Primary Account Numbers (PAN), CVVs, or PIN blocks.
-   - For web payments, cards are tokenized via PSP Hosted Fields or Checkout redirect.
+   - For web and mobile payments, cards are tokenized via PSP Hosted Fields, Apple Pay/Google Pay, or Checkout redirects.
    - For terminal payments, physical POS terminals encrypt PIN/card data at hardware level (P2PE) and communicate directly with the PSP processor.
 2. **Masked Card Storage:**
    - Only masked metadata is persisted: `card_brand` (e.g., Visa), `last4` (e.g., 4242), `exp_month`, `exp_year`.
@@ -62,7 +63,7 @@ External gateway webhooks arrive over the public internet and must be verified b
    - Each PSP adapter implements `verifyWebhook()`.
    - Examples:
      - Stripe: `stripe-signature` timestamped HMAC.
-     - Till: HMAC-SHA256 of raw body against configured merchant webhook secret.
+     - Till / Nuvei / CCBill: HMAC-SHA256 of raw body against configured merchant webhook secret.
 2. **Replay Attack Mitigation:**
    - Timestamp verification ensures incoming webhooks older than 5 minutes are rejected.
 3. **Idempotent Ingestion:**

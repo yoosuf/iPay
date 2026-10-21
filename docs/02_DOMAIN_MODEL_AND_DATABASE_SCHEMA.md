@@ -1,15 +1,19 @@
 # 02 — Domain Model & Database Schema
 
-## 1. Domain Entities & Relationships
+## 1. Universal Domain Entities & Relationships
 
-The payment service domain separates organizational tenancy (Tenant, Merchant, MerchantAccount) from transactional data (PaymentTransaction, Refund, StoredPaymentMethod, DeviceSession).
+The payment engine model separates organizational multi-tenancy (`Tenant`, `Merchant`, `MerchantAccount`, `GatewayConfig`) from universal transactional aggregates (`PaymentTransaction`, `RefundTransaction`, `StoredPaymentMethod`, `RoutingRule`, `CascadeAttempt`).
 
 ```mermaid
 erDiagram
     TENANT ||--o{ MERCHANT : owns
     MERCHANT ||--o{ MERCHANT_ACCOUNT : configures
     MERCHANT_ACCOUNT ||--o{ GATEWAY_CONFIG : binds
+    MERCHANT_ACCOUNT ||--o{ ROUTING_RULE : enforces
+    ROUTING_RULE ||--o{ ROUTING_TARGET : priorities
+    ROUTING_TARGET ||--|| GATEWAY_CONFIG : targets
     MERCHANT_ACCOUNT ||--o{ PAYMENT_TRANSACTION : executes
+    PAYMENT_TRANSACTION ||--o{ CASCADE_ATTEMPT : tracks
     PAYMENT_TRANSACTION ||--o{ REFUND_TRANSACTION : has
     PAYMENT_TRANSACTION ||--o| STORED_PAYMENT_METHOD : creates_or_uses
     MERCHANT_ACCOUNT ||--o{ DEVICE_TERMINAL : pairs
@@ -38,7 +42,7 @@ erDiagram
         uuid id PK
         uuid merchant_id FK
         string code UK
-        string channel_type "POS, ECOM, WIDGET"
+        string business_type "ECOM, SAAS, CREATOR, RETAIL_POS, MARKETPLACE"
         string default_gateway_code
         boolean is_active
     }
@@ -46,10 +50,28 @@ erDiagram
     GATEWAY_CONFIG {
         uuid id PK
         uuid merchant_account_id FK
-        string gateway_code "TILL, PAYRIX, STRIPE"
-        jsonb encrypted_credentials
+        string gateway_code "STRIPE, CHECKOUT, NUVEI, CCBILL, SEGPAY, TILL, PIX, CRYPTO"
+        jsonb encrypted_credentials "AES-256-GCM ciphertext + IV"
         string environment "SANDBOX, PRODUCTION"
         boolean is_enabled
+    }
+
+    ROUTING_RULE {
+        uuid id PK
+        uuid merchant_account_id FK
+        string rule_name
+        int priority "1 (Highest) to 100"
+        jsonb conditions "currency, issuer_country, bin_range, amount_min, amount_max, risk_tier"
+        boolean is_active
+    }
+
+    ROUTING_TARGET {
+        uuid id PK
+        uuid routing_rule_id FK
+        uuid gateway_config_id FK
+        int priority_order "1=Primary, 2=Secondary, 3=Tertiary"
+        decimal volume_percentage "e.g. 70.00"
+        boolean enable_cascade
     }
 
     PAYMENT_TRANSACTION {
@@ -59,22 +81,37 @@ erDiagram
         string transaction_reference UK
         string idempotency_key
         decimal amount
-        string currency
-        string channel "CARD_PRESENT, WEB_PAY, TOKEN_PAY, QR"
+        string currency "ISO 4217 or CRYPTO"
+        string channel "CARD_PRESENT, WEB_PAY, TOKEN_PAY, QR, APM_INSTANT, CRYPTO"
         string gateway_code
         string gateway_transaction_id
         string status "INITIATED, PENDING, AUTHORIZED, CAPTURED, FAILED, VOIDED, PARTIALLY_REFUNDED, REFUNDED"
+        string customer_reference
+        string customer_email
         string error_code
         string error_message
-        jsonb metadata
+        jsonb metadata "Universal custom attributes for any application"
         timestamp created_at
         timestamp updated_at
     }
 
+    CASCADE_ATTEMPT {
+        uuid id PK
+        uuid payment_transaction_id FK
+        int attempt_number
+        string gateway_code
+        string status "SUCCESS, DECLINED, ERROR"
+        string raw_response_code
+        string normalized_error_code
+        int latency_ms
+        timestamp attempted_at
+    }
+
     REFUND_TRANSACTION {
         uuid id PK
-        uuid original_transaction_id FK
+        uuid payment_transaction_id FK
         string refund_reference UK
+        string idempotency_key
         decimal amount
         string currency
         string gateway_refund_id
@@ -109,22 +146,22 @@ erDiagram
 
 ---
 
-## 2. Transaction Finite State Machine (FSM)
+## 2. Universal Transaction Finite State Machine (FSM)
 
 ```mermaid
 stateDiagram-v2
     [*] --> INITIATED: Request Received
     INITIATED --> PENDING: Lock Acquired & Gateway Request Dispatched
-    PENDING --> AUTHORIZED: 2-Step Auth Successful
+    PENDING --> AUTHORIZED: 2-Step Auth Successful (Funds Reserved)
     PENDING --> CAPTURED: 1-Step Sale Successful (Synchronous or Webhook)
-    PENDING --> FAILED: Gateway Decline / Timeout / Network Error
-    INITIATED --> FAILED: Validation / Duplicate / Gateway Unavailable
+    PENDING --> FAILED: Hard Decline / All Cascades Exhausted
+    INITIATED --> FAILED: Validation / Lock Contention / Gateway Unavailable
 
     AUTHORIZED --> CAPTURED: Capture Request Received
-    AUTHORIZED --> VOIDED: Void / Cancel Request Received
+    AUTHORIZED --> VOIDED: Void / Cancel Authorization
 
     CAPTURED --> PARTIALLY_REFUNDED: Partial Refund Executed
-    PARTIALLY_REFUNDED --> PARTIALLY_REFUNDED: Further Partial Refund
+    PARTIALLY_REFUNDED --> PARTIALLY_REFUNDED: Subsequent Partial Refund
     PARTIALLY_REFUNDED --> REFUNDED: Total Amount Refunded
     CAPTURED --> REFUNDED: Full Refund Executed
 
@@ -134,22 +171,25 @@ stateDiagram-v2
 ```
 
 ### State Definitions
-- **`INITIATED`**: The payment intent has been validated and persisted locally, prior to external network call.
-- **`PENDING`**: Request is in-flight to external payment gateway (or waiting for customer completion on hosted web/QR pay).
+- **`INITIATED`**: Payment intent validated and stored locally, prior to external network call.
+- **`PENDING`**: Request in-flight to external payment gateway (or waiting for customer completion on hosted web/QR/blockchain).
 - **`AUTHORIZED`**: Funds reserved on cardholder account (pre-auth). Requires capture step.
-- **`CAPTURED`**: Settlement confirmed. Transaction is successful and non-reversible except by refund.
-- **`FAILED`**: Explicit decline, network timeout exceeding retry limits, or technical error.
+- **`CAPTURED`**: Settlement confirmed. Transaction is successful and irreversible except via refund.
+- **`FAILED`**: Explicit terminal decline, network timeout exceeding retry limits, or un-cascadable error.
 - **`VOIDED`**: Prior authorization cancelled before settlement.
 - **`PARTIALLY_REFUNDED`**: Portion of original captured amount refunded ($refunded < $captured).
 - **`REFUNDED`**: Full original captured amount refunded ($refunded == $captured).
 
 ---
 
-## 3. Core Database Tables (SQL DDL Specification)
+## 3. Database Tables & DDL Specification (PostgreSQL 16)
 
 ```sql
 -- Enums
-CREATE TYPE payment_channel_enum AS ENUM ('CARD_PRESENT', 'WEB_PAY', 'TOKEN_PAY', 'QR');
+CREATE TYPE payment_channel_enum AS ENUM (
+    'CARD_PRESENT', 'WEB_PAY', 'TOKEN_PAY', 'QR', 'APM_INSTANT', 'CRYPTO'
+);
+
 CREATE TYPE transaction_status_enum AS ENUM (
     'INITIATED', 'PENDING', 'AUTHORIZED', 'CAPTURED', 
     'FAILED', 'VOIDED', 'PARTIALLY_REFUNDED', 'REFUNDED'
@@ -163,7 +203,7 @@ CREATE TABLE payment_transactions (
     transaction_reference VARCHAR(64) NOT NULL UNIQUE,
     idempotency_key VARCHAR(128),
     amount NUMERIC(12, 2) NOT NULL CHECK (amount > 0),
-    currency VARCHAR(3) NOT NULL,
+    currency VARCHAR(8) NOT NULL, -- Supports ISO 4217 (USD, EUR) and Crypto (USDT, USDC)
     channel payment_channel_enum NOT NULL,
     gateway_code VARCHAR(32) NOT NULL,
     gateway_transaction_id VARCHAR(128),
@@ -172,7 +212,7 @@ CREATE TABLE payment_transactions (
     customer_email VARCHAR(255),
     customer_reference VARCHAR(128),
     stored_payment_method_id UUID,
-    metadata JSONB DEFAULT '{}'::jsonb,
+    metadata JSONB DEFAULT '{}'::jsonb, -- Universal payload for any app (user ID, order ID, creator ID, etc.)
     error_code VARCHAR(64),
     error_message TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -190,6 +230,21 @@ CREATE INDEX idx_pay_trans_mch_created
 CREATE INDEX idx_pay_trans_gw_lookup 
     ON payment_transactions(gateway_code, gateway_transaction_id);
 
+-- Real-Time Cascading Audit Table
+CREATE TABLE cascade_attempts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    payment_transaction_id UUID NOT NULL REFERENCES payment_transactions(id) ON DELETE CASCADE,
+    attempt_number INT NOT NULL,
+    gateway_code VARCHAR(32) NOT NULL,
+    status VARCHAR(32) NOT NULL, -- 'SUCCESS', 'DECLINED', 'ERROR'
+    raw_response_code VARCHAR(64),
+    normalized_error_code VARCHAR(64),
+    latency_ms INT NOT NULL,
+    attempted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_cascade_trans_id ON cascade_attempts(payment_transaction_id);
+
 -- Refunds Table
 CREATE TABLE refund_transactions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -197,7 +252,7 @@ CREATE TABLE refund_transactions (
     refund_reference VARCHAR(64) NOT NULL UNIQUE,
     idempotency_key VARCHAR(128),
     amount NUMERIC(12, 2) NOT NULL CHECK (amount > 0),
-    currency VARCHAR(3) NOT NULL,
+    currency VARCHAR(8) NOT NULL,
     gateway_refund_id VARCHAR(128),
     status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
     reason VARCHAR(255),

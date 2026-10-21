@@ -2,7 +2,14 @@
 
 ## 1. Provider-Agnostic Adapter Pattern
 
-To prevent tight coupling between core business workflows and vendor-specific payment APIs, all interactions with external PSPs (Payment Service Providers) flow through the **`IPaymentGatewayAdapter`** interface.
+To prevent coupling between core business workflows and vendor-specific payment APIs, all interactions with external PSPs (Payment Service Providers) flow through the **`IPaymentGatewayAdapter`** interface.
+
+This architecture enables plug-and-play support for **any payment provider across any vertical**:
+- **Global Tier-1 Acquirers:** Checkout.com, Nuvei, Stripe, Adyen
+- **High-Risk & Creator Acquirers:** CCBill, Segpay, Verotel, Paxum
+- **Card-Present Terminal Providers:** Till Payments, Verifone, Pax
+- **Instant Bank & APM Rails:** Pix (Brazil), UPI (India), iDEAL (Netherlands), SEPA Instant (EU)
+- **Crypto & Web3 Rails:** USDT (TRC-20, Polygon), USDC
 
 ```mermaid
 classDiagram
@@ -16,40 +23,49 @@ classDiagram
         +void(req: GatewayVoidRequest): Promise~GatewayVoidResult~
         +tokenize(req: GatewayTokenizeRequest): Promise~GatewayTokenizeResult~
         +initHostedCheckout(req: GatewayCheckoutInitRequest): Promise~GatewayCheckoutInitResult~
-        +verifyWebhook(headers: Record~string, string~, rawPayload: Buffer): WebhookVerificationResult
+        +verifyWebhook(headers: Record~string, string~, rawPayload: Buffer, secret: string): boolean
         +parseWebhookEvent(rawPayload: Buffer): NormalizedWebhookEvent
-    }
-
-    class TillGatewayAdapter {
-        +gatewayCode: "TILL"
-        +sale()
-        +refund()
-        +devicePay()
-    }
-
-    class PayrixGatewayAdapter {
-        +gatewayCode: "PAYRIX"
-        +sale()
-        +refund()
-        +tokenize()
     }
 
     class StripeGatewayAdapter {
         +gatewayCode: "STRIPE"
-        +sale()
-        +refund()
-        +initHostedCheckout()
+    }
+
+    class CheckoutGatewayAdapter {
+        +gatewayCode: "CHECKOUT"
+    }
+
+    class NuveiGatewayAdapter {
+        +gatewayCode: "NUVEI"
+    }
+
+    class CCBillGatewayAdapter {
+        +gatewayCode: "CCBILL"
+    }
+
+    class TillGatewayAdapter {
+        +gatewayCode: "TILL"
+    }
+
+    class PixGatewayAdapter {
+        +gatewayCode: "PIX"
+    }
+
+    class CryptoGatewayAdapter {
+        +gatewayCode: "CRYPTO"
     }
 
     class MockGatewayAdapter {
         +gatewayCode: "MOCK"
-        +sale()
-        +refund()
     }
 
-    IPaymentGatewayAdapter <|.. TillGatewayAdapter
-    IPaymentGatewayAdapter <|.. PayrixGatewayAdapter
     IPaymentGatewayAdapter <|.. StripeGatewayAdapter
+    IPaymentGatewayAdapter <|.. CheckoutGatewayAdapter
+    IPaymentGatewayAdapter <|.. NuveiGatewayAdapter
+    IPaymentGatewayAdapter <|.. CCBillGatewayAdapter
+    IPaymentGatewayAdapter <|.. TillGatewayAdapter
+    IPaymentGatewayAdapter <|.. PixGatewayAdapter
+    IPaymentGatewayAdapter <|.. CryptoGatewayAdapter
     IPaymentGatewayAdapter <|.. MockGatewayAdapter
 ```
 
@@ -62,29 +78,50 @@ export interface GatewayCredentials {
   apiKey?: string;
   apiSecret?: string;
   merchantId?: string;
+  subAccountId?: string;
   terminalId?: string;
   webhookSecret?: string;
   isSandbox?: boolean;
+  extraConfig?: Record<string, string>;
 }
 
 export interface GatewayBaseRequest {
   credentials: GatewayCredentials;
   transactionReference: string;
-  amount: number; // Decimal (e.g. 100.50)
-  currency: string; // ISO 4217 (e.g. 'USD', 'AUD', 'GBP')
+  amount: number; // Decimal (e.g. 49.99)
+  currency: string; // ISO 4217 (USD, EUR) or CRYPTO (USDT, USDC)
   idempotencyKey?: string;
-  metadata?: Record<string, unknown>;
+  metadata?: Record<string, unknown>; // Universal context
 }
 
 export interface GatewaySaleRequest extends GatewayBaseRequest {
-  channel: 'CARD_PRESENT' | 'WEB_PAY' | 'TOKEN_PAY';
-  // If CARD_PRESENT
+  channel: 'CARD_PRESENT' | 'WEB_PAY' | 'TOKEN_PAY' | 'QR' | 'APM_INSTANT' | 'CRYPTO';
+  
+  // Card-Present POS
   terminalSerialNumber?: string;
-  // If TOKEN_PAY
+
+  // Stored Token Pay (SaaS, 1-Click Fans, Recurring)
   paymentToken?: string;
-  // Customer info
+
+  // Customer Contact & Billing
   customerEmail?: string;
-  billingAddress?: AddressDTO;
+  customerReference?: string;
+  billingAddress?: {
+    street?: string;
+    city?: string;
+    state?: string;
+    postalCode?: string;
+    countryCode?: string; // ISO 3166-1 alpha-2
+  };
+
+  // Card details if using hosted fields / PCI-compliant proxy
+  cardDetails?: {
+    encryptedToken?: string;
+    bin?: string;
+    last4?: string;
+    expMonth?: string;
+    expYear?: string;
+  };
 }
 
 export interface GatewayPaymentResult {
@@ -96,13 +133,20 @@ export interface GatewayPaymentResult {
   rawResponseMessage?: string;
   normalizedErrorCode?: NormalizedErrorCode;
   normalizedErrorMessage?: string;
+  isCascadable?: boolean;
   cardDetails?: {
     brand: string;
     last4: string;
     expMonth: string;
     expYear: string;
   };
-  rawPayload: Record<string, unknown>;
+  checkoutUrl?: string; // For hosted web pay or 3DS challenge redirect
+  depositDetails?: { // For Crypto / Pix
+    qrCodeUrl?: string;
+    addressOrPixKey?: string;
+    expiresAt?: Date;
+  };
+  rawPayload?: Record<string, unknown>;
 }
 
 export interface GatewayRefundRequest extends GatewayBaseRequest {
@@ -117,7 +161,7 @@ export interface GatewayRefundResult {
   status: 'SUCCESS' | 'PENDING' | 'FAILED';
   normalizedErrorCode?: NormalizedErrorCode;
   normalizedErrorMessage?: string;
-  rawPayload: Record<string, unknown>;
+  rawPayload?: Record<string, unknown>;
 }
 
 export interface IPaymentGatewayAdapter {
@@ -128,6 +172,8 @@ export interface IPaymentGatewayAdapter {
   capture?(request: GatewayBaseRequest & { gatewayTransactionId: string }): Promise<GatewayPaymentResult>;
   refund(request: GatewayRefundRequest): Promise<GatewayRefundResult>;
   void?(request: GatewayBaseRequest & { gatewayTransactionId: string }): Promise<GatewayPaymentResult>;
+  tokenize?(request: GatewayBaseRequest & { cardDetails: unknown }): Promise<GatewayPaymentResult>;
+  initHostedCheckout?(request: GatewaySaleRequest): Promise<GatewayPaymentResult>;
 
   verifyWebhook(headers: Record<string, string>, rawBody: Buffer, secret: string): boolean;
   parseWebhookEvent(rawBody: Buffer): NormalizedWebhookEvent;
@@ -136,25 +182,26 @@ export interface IPaymentGatewayAdapter {
 
 ---
 
-## 3. Normalized Error Codes
+## 3. Normalized Error Codes & Cascading Decisions
 
-Different gateways return vendor-specific decline codes (e.g., Till: `"51"`, Payrix: `"decline_insufficient_funds"`, Stripe: `"insufficient_funds"`). The adapter normalizes these into standard domain error codes:
+Different gateways return vendor-specific decline codes (e.g. Stripe `do_not_honor`, Nuvei `05`, Checkout.com `20005`, CCBill `declined_generic`). The adapter normalizes these into standard domain error codes and flags whether the error is eligible for real-time cascading:
 
-| Normalized Error Code | Meaning | User Action |
+| Normalized Error Code | Meaning | User / Cascade Action |
 |---|---|---|
-| `INSUFFICIENT_FUNDS` | Not enough credit/balance on card | Prompt customer for alternative card |
-| `CARD_EXPIRED` | Card has expired | Prompt customer for updated card |
-| `INVALID_CVV` | CVV / CVC check failed | Re-enter security code |
-| `SUSPECTED_FRAUD` | Card blocked or fraud score triggered | Contact issuing bank |
-| `DO_NOT_HONOR` | Generic decline from issuing bank | Customer to contact issuing bank |
-| `TERMINAL_OFFLINE` | Physical POS terminal disconnected | Check Wi-Fi/Ethernet connectivity |
-| `TERMINAL_BUSY` | Terminal currently handling another sale | Retry after completion |
-| `GATEWAY_TIMEOUT` | External PSP timed out without response | Safe to retry with same Idempotency-Key |
-| `INVALID_CREDENTIALS` | Merchant API keys invalid/revoked | Review merchant gateway configuration |
+| `DO_NOT_HONOR` | Generic decline from issuing bank | **Eligible for Cascade** to secondary acquirer |
+| `GATEWAY_TIMEOUT` | External PSP timed out without response | **Eligible for Cascade** to secondary acquirer |
+| `GATEWAY_UNAVAILABLE` | External PSP returning HTTP 5xx / outage | **Eligible for Cascade** (trips Circuit Breaker) |
+| `INSUFFICIENT_FUNDS` | Not enough credit/balance on card | Prompt customer or attempt secondary micro-auth |
+| `CARD_EXPIRED` | Card has expired | Hard decline; prompt customer for updated card |
+| `INVALID_CARD_NUMBER` | Card number Luhn check or range invalid | Hard decline; do not cascade |
+| `INVALID_CVV` | CVV / CVC check failed | Hard decline; do not cascade |
+| `FRAUD_SUSPECTED` | High risk / blocklist match | Hard decline; halt cascade to protect MID reputation |
+| `TERMINAL_BUSY` | POS hardware terminal busy | Retry prompt after completion |
+| `TERMINAL_OFFLINE` | POS terminal disconnected | Check connectivity |
 
 ---
 
-## 4. Adapter Factory & Routing Strategy
+## 4. Universal Adapter Factory
 
 ```typescript
 @Injectable()
@@ -162,25 +209,17 @@ export class PaymentGatewayFactory {
   private readonly adapters = new Map<string, IPaymentGatewayAdapter>();
 
   constructor(
-    tillAdapter: TillGatewayAdapter,
-    payrixAdapter: PayrixGatewayAdapter,
-    stripeAdapter: StripeGatewayAdapter,
-    mockAdapter: MockGatewayAdapter,
+    @Inject('GATEWAY_ADAPTERS') adapters: IPaymentGatewayAdapter[],
   ) {
-    this.register(tillAdapter);
-    this.register(payrixAdapter);
-    this.register(stripeAdapter);
-    this.register(mockAdapter);
-  }
-
-  private register(adapter: IPaymentGatewayAdapter): void {
-    this.adapters.set(adapter.gatewayCode.toUpperCase(), adapter);
+    for (const adapter of adapters) {
+      this.adapters.set(adapter.gatewayCode.toUpperCase(), adapter);
+    }
   }
 
   getAdapter(gatewayCode: string): IPaymentGatewayAdapter {
     const adapter = this.adapters.get(gatewayCode.toUpperCase());
     if (!adapter) {
-      throw new UnsupportedGatewayException(`Gateway ${gatewayCode} is not supported.`);
+      throw new UnsupportedGatewayException(`Gateway ${gatewayCode} is not configured or supported.`);
     }
     return adapter;
   }

@@ -1,17 +1,21 @@
-# NestJS Payment Service — AI Specification & Solution Architecture
+# Universal NextGen Payment Engine — AI Specification & Solution Architecture
 
-Welcome to the AI Specification and Architecture Suite for the modern **NestJS Payment Microservice** (OpusPay NextGen).
+Welcome to the AI Specification and Architecture Suite for the modern, application-agnostic **Universal Payment Microservice** (`ox_payment_engine`).
 
 ## 1. Executive Summary
 
-This specification defines a dedicated, standalone **Payment Service** built with [NestJS](https://nestjs.com/) and TypeScript. Unlike monolithic architectures that couple portal administration, internal user management, and front-end rendering into the payment pipeline, this solution adheres strictly to the **Single Responsibility Principle**: **it is solely a high-performance, resilient payment engine**.
+This specification defines a dedicated, standalone, omni-channel **Payment Orchestration & Processing Engine** built with [NestJS](https://nestjs.com/) and TypeScript. 
+
+Designed from the ground up to power **any application type**—including **Global Creator & Fan Platforms** (e.g., OnlyFans/Patreon-style high-conversion setups), **Enterprise SaaS & Subscriptions**, **E-Commerce & Multi-Vendor Marketplaces**, **In-Person POS Retail**, and **Mobile & Web Apps**—this microservice adheres strictly to the **Single Responsibility Principle**: **it is solely a high-performance, resilient, and fault-tolerant payment engine**.
 
 ### Core Value Proposition
-- **Decoupled & Standalone:** Exclusively handles payment processing, gateway routing, tokenization, device terminals, refunds, and webhooks.
-- **Provider-Agnostic (Hexagonal Architecture):** Pluggable Payment Gateway Adapters (e.g., Till, Payrix, Stripe, Square, Adyen) behind a standardized domain interface.
-- **Enterprise Reliability:** Built-in distributed idempotency (Redis/DB locks), resilient webhook dispatching, and transaction state machines.
-- **Multi-Tenant & Multi-Merchant First:** Scoped routing rules, merchant credentials, and multi-currency ledger support.
-- **Developer Experience:** Strict TypeScript types, OpenAPI / Swagger generation, Docker-first containerization, and zero legacy bloat.
+- **100% Application Agnostic:** Standardized REST APIs, webhooks, and client tokens integrate effortlessly with any frontend, backend microservice, ERP, or mobile app.
+- **"Never-Be-A-Blocker" Global Orchestration:** Real-time multi-acquirer cascading, intelligent BIN/domestic routing, and automatic failovers eliminate single-points-of-failure and maximize conversion rates.
+- **Provider-Agnostic Hexagonal Architecture:** Pluggable Payment Gateway Adapters (Checkout.com, Stripe, Adyen, Nuvei, CCBill, Segpay, Till, Payrix, dLocal, etc.) behind a unified domain port (`IPaymentGatewayAdapter`).
+- **Comprehensive Payment Method Coverage:** Credit/Debit Cards, Bank Debits (ACH, SEPA Instant), Regional Instant APMs (Pix, UPI, iDEAL), Mobile Wallets (Apple Pay, Google Pay), and Crypto Rails (USDT/USDC).
+- **Enterprise Reliability & Concurrency:** Distributed idempotency (Redis Redlock), transactional state machines, and guaranteed-delivery webhook retries (BullMQ).
+- **Multi-Tenant & Multi-Merchant First:** Hierarchical isolation (Tenant -> Merchant -> MerchantAccount -> GatewayConfig) with strict database scoping and encrypted credentials.
+- **Zero Monolithic Bloat:** Zero UI rendering or customer management bloat; pure headless API-first design.
 
 ---
 
@@ -20,49 +24,50 @@ This specification defines a dedicated, standalone **Payment Service** built wit
 | Document | Purpose & Key Topics |
 |---|---|
 | [01_ARCHITECTURE_OVERVIEW.md](01_ARCHITECTURE_OVERVIEW.md) | High-level architecture, C4 container & component diagrams, Hexagonal (Ports & Adapters) design, tech stack. |
-| [02_DOMAIN_MODEL_AND_DATABASE_SCHEMA.md](02_DOMAIN_MODEL_AND_DATABASE_SCHEMA.md) | Core domain entities, transaction state machines, ER diagrams, TypeORM/Prisma schema definitions. |
-| [03_PAYMENT_GATEWAY_ADAPTER_SPEC.md](03_PAYMENT_GATEWAY_ADAPTER_SPEC.md) | Unified `IPaymentGatewayAdapter` interface, driver lifecycle, Till/Payrix/Stripe mappings, error normalization. |
-| [04_API_SPECIFICATION.md](04_API_SPECIFICATION.md) | Merchant-facing REST endpoints, idempotency semantics, OpenAPI/Swagger schemas, error responses (RFC 7807). |
+| [02_DOMAIN_MODEL_AND_DATABASE_SCHEMA.md](02_DOMAIN_MODEL_AND_DATABASE_SCHEMA.md) | Universal domain entities, transaction state machines, ER diagrams, TypeORM/Prisma schema definitions. |
+| [03_PAYMENT_GATEWAY_ADAPTER_SPEC.md](03_PAYMENT_GATEWAY_ADAPTER_SPEC.md) | Unified `IPaymentGatewayAdapter` interface, driver lifecycle, multi-acquirer mappings, error normalization. |
+| [04_API_SPECIFICATION.md](04_API_SPECIFICATION.md) | Application-agnostic REST endpoints, idempotency semantics, OpenAPI/Swagger schemas, error responses (RFC 7807). |
 | [05_SECURITY_AUTHENTICATION_AND_TENANCY.md](05_SECURITY_AUTHENTICATION_AND_TENANCY.md) | OAuth2/API Key authentication, multi-tenant resolution, PCI-DSS compliance scope, tokenization & encryption. |
 | [06_IMPLEMENTATION_ROADMAP_AND_PROJECT_STRUCTURE.md](06_IMPLEMENTATION_ROADMAP_AND_PROJECT_STRUCTURE.md) | Canonical NestJS directory structure, modular boundaries, phased implementation plan, testing strategy. |
 | [07_GLOBAL_PAYMENT_ORCHESTRATION_AND_SMART_ROUTING.md](07_GLOBAL_PAYMENT_ORCHESTRATION_AND_SMART_ROUTING.md) | Global multi-acquirer cascading, BIN domestic routing, circuit breakers, APMs (Pix/UPI), and Crypto rails. |
 
 ---
 
-## 3. High-Level System Context
+## 3. High-Level System Context (Universal Consumers)
 
 ```mermaid
 flowchart TB
-    subgraph Clients["Consumers"]
-        POS["POS / Terminal Systems<br/>(Card-Present)"]
-        ECOM["E-Commerce / ByondPro<br/>(Web & Hosted Checkout)"]
-        WIDGET["Donation & Invoicing Widgets<br/>(Hosted Sessions / QR)"]
+    subgraph Consumers["Any Client Application"]
+        CREATOR["Creator & Media Platforms<br/>(Subscribers, Pay-Per-View, Tips)"]
+        SAAS["SaaS & Subscription Apps<br/>(Recurring, Usage-Based Billing)"]
+        ECOM["E-Commerce & Marketplaces<br/>(Storefronts, Multi-Vendor Baskets)"]
+        POS["POS / Retail Systems<br/>(Card-Present Terminals, Tap-to-Pay)"]
+        MOBILE["Mobile Apps & Invoicing<br/>(In-App Checkout, QR Codes, Widgets)"]
     end
 
-    subgraph Service["NestJS Payment Service (ox_payment_engine)"]
-        API["REST API Surface<br/>(NestJS Controllers + Swagger)"]
-        AUTH["Auth & Multi-Tenant Guard<br/>(API Key / OAuth2 Bearer)"]
-        CORE["Payment Orchestration Core<br/>(State Machine, Idempotency)"]
-        ROUTER["Gateway Routing Engine<br/>(Tenant Rules, Currency, Fallbacks)"]
-        ADAPTERS["Gateway Adapters Layer<br/>(Till, Payrix, Stripe, Square)"]
-        QUEUES["Async Job Worker & Dispatcher<br/>(BullMQ / Redis)"]
+    subgraph Service["Universal Payment Service (ox_payment_engine)"]
+        API["REST API Surface & OpenAPI Docs<br/>(/api/v1/payments/*)"]
+        AUTH["Auth & Multi-Tenant Guard<br/>(API Key / OAuth2 Bearer / Client Tokens)"]
+        CORE["Payment Orchestration Core<br/>(State Machine, Redis Redlock Idempotency)"]
+        ROUTER["Smart Routing & Cascading Engine<br/>(BIN Analysis, Multi-Acquirer Fallbacks, Circuit Breaker)"]
+        ADAPTERS["Unified Gateway Adapters Layer<br/>(Stripe, Checkout, Nuvei, CCBill, Till, Adyen, Pix, Crypto)"]
+        QUEUES["Async Job Worker & Dispatcher<br/>(BullMQ / Redis Reliable Outbound Callbacks)"]
     end
 
-    subgraph Storage["Data & Cache Layer"]
-        DB[(PostgreSQL / MySQL<br/>Transactions & Tenants)]
-        CACHE[(Redis<br/>Idempotency, Locks, Queues)]
+    subgraph Storage["Data & Cache Tier"]
+        DB[(PostgreSQL / MySQL<br/>Multi-Tenant Transactions & Audits)]
+        CACHE[(Redis Cluster<br/>Idempotency, Distributed Locks, Queues)]
     end
 
-    subgraph ExternalPSPs["External Payment Providers"]
-        TILL["Till Payments"]
-        PAYRIX["Payrix Gateway"]
-        STRIPE["Stripe / Others"]
+    subgraph ExternalPSPs["External Payment Rails & Acquirers"]
+        ACQ_GLOBAL["Global Card Acquirers<br/>(Checkout.com, Nuvei, Stripe, Adyen)"]
+        ACQ_HIGHRISK["High-Conversion / Creator Acquirers<br/>(CCBill, Segpay, Verotel, Paxum)"]
+        POS_TERMINALS["Hardware Terminals<br/>(Till Cloud POS, Verifone, Pax)"]
+        APM_RAILS["Local Bank Rails & APMs<br/>(Pix, UPI, iDEAL, SEPA Instant)"]
+        CRYPTO_RAILS["Crypto Stablecoin Rails<br/>(USDT TRC20/Polygon, USDC)"]
     end
 
-    POS -->|OAuth2 / API Key| API
-    ECOM -->|OAuth2 / API Key| API
-    WIDGET -->|Signed Session Token| API
-
+    Consumers -->|REST API + Idempotency-Key| API
     API --> AUTH
     AUTH --> CORE
     CORE <--> CACHE
@@ -70,9 +75,9 @@ flowchart TB
     CORE --> ROUTER
     ROUTER --> ADAPTERS
     ADAPTERS --> ExternalPSPs
-    ExternalPSPs -->|Webhooks| API
+    ExternalPSPs -->|Inbound Webhooks| API
     CORE --> QUEUES
-    QUEUES -->|Outbound Callbacks| ECOM
+    QUEUES -->|Signed Event Webhooks| Consumers
 ```
 
 ---
@@ -80,11 +85,12 @@ flowchart TB
 ## 4. Key Tenets & Non-Goals
 
 ### Tenets
-1. **Zero Monolith Leakage:** Do not couple back-office staff management, billing invoices, or presentation UI into this service.
-2. **Normalized Gateway Abstraction:** The rest of the platform speaks one universal payment schema; adapters translate to/from PSP payloads.
-3. **Fail-Safe & Idempotent:** Any transient network issue or duplicate retry must yield deterministic outcomes without double-charging.
-4. **Audit Trail:** Every state change, authorization, capture, void, and refund is immutable in the transaction log.
+1. **Application-Agnostic Core:** The engine provides flexible generic metadata (`metadata: Record<string, unknown>`) and universal transaction types suitable for any vertical (digital content, physical goods, subscriptions, donations, micro-tips).
+2. **Normalized Gateway Abstraction:** The rest of the world speaks one universal payment contract; adapters isolate and absorb vendor-specific API formats.
+3. **Fail-Safe & Idempotent:** Any transient network glitch, duplicate submission, or retry yields deterministic outcomes without double-charging or data loss.
+4. **Immutable Audit Trail:** Every state change, authorization, capture, cascade attempt, void, and refund is immutably logged for financial reconciliation.
+5. **Zero Single-Point-of-Failure:** When an acquirer drops or declines soft, the engine cascades to alternative acquirers or APMs in real time.
 
 ### Non-Goals
-- **No Portal UI:** Staff back-office views belong in an external administration portal that queries this service via REST.
-- **No Direct Cardholder Data (CHD) Storage:** Zero raw credit card PAN or CVV storage (PCI-DSS SAQ-A / SAQ-A-EP compliance via tokenization/hosted fields).
+- **No Monolithic Front-End UI:** Presentation views belong in your client applications. This service provides headless REST endpoints and ephemeral hosted checkout tokens.
+- **No Direct Cardholder Data (CHD) Storage:** Zero raw credit card PAN or CVV storage (PCI-DSS SAQ-A compliance via client-side tokenization and PSP hosted fields).
