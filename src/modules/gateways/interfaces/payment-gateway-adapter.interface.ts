@@ -101,6 +101,7 @@ export interface GatewayPaymentResult {
     expiresAt?: Date;
   };
   rawPayload?: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
 }
 
 export interface GatewayRefundRequest extends GatewayBaseRequest {

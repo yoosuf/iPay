@@ -21,7 +21,19 @@ export class SmartRoutingService {
   ) {}
 
   resolveRoutingPlan(request: GatewaySaleRequest): RoutingPlan {
-    // 1. Channel-specific overrides (APM, Crypto, POS)
+    // 0. Explicit Merchant or Customer Gateway Preference (e.g. custom/future provider)
+    const preferredGateway = (request.metadata?.preferredGateway as string)?.toUpperCase();
+    if (preferredGateway) {
+      return {
+        primaryGatewayCode: preferredGateway,
+        fallbackChain: ['STRIPE', 'CHECKOUT', 'NUVEI'].filter(g => g !== preferredGateway),
+        reason: `Explicit gateway preference specified: ${preferredGateway}`,
+        ruleMatched: 'RULE_EXPLICIT_PROVIDER',
+        require3DS: false,
+      };
+    }
+
+    // 1. Channel-specific overrides (APM, Crypto, PayPal Wallet)
     if (request.channel === 'CRYPTO') {
       return {
         primaryGatewayCode: 'CRYPTO',
@@ -32,14 +44,26 @@ export class SmartRoutingService {
       };
     }
 
-    if (request.channel === 'APM_INSTANT' && (request.currency === 'BRL' || request.billingCountry === 'BR')) {
-      return {
-        primaryGatewayCode: 'PIX',
-        fallbackChain: ['CHECKOUT'],
-        reason: 'Brazil instant Pix rail selected',
-        ruleMatched: 'RULE_BRAZIL_PIX',
-        require3DS: false,
-      };
+    if (request.channel === 'APM_INSTANT') {
+      if (request.currency === 'BRL' || request.billingCountry === 'BR') {
+        return {
+          primaryGatewayCode: 'PIX',
+          fallbackChain: ['CHECKOUT', 'STRIPE'],
+          reason: 'Brazil instant Pix rail selected',
+          ruleMatched: 'RULE_BRAZIL_PIX',
+          require3DS: false,
+        };
+      }
+      // Digital Wallet APM (e.g. PayPal / Venmo)
+      if (request.metadata?.wallet === 'paypal') {
+        return {
+          primaryGatewayCode: 'PAYPAL',
+          fallbackChain: ['STRIPE', 'CHECKOUT'],
+          reason: 'PayPal wallet APM rail selected',
+          ruleMatched: 'RULE_PAYPAL_WALLET',
+          require3DS: false,
+        };
+      }
     }
 
     // 2. Card BIN and Regional Analysis
@@ -52,20 +76,20 @@ export class SmartRoutingService {
     let reason = 'Default multi-acquirer global cascade';
 
     if (isCreatorPlatform) {
-      // High-conversion creator/media routing: CCBILL -> CHECKOUT -> NUVEI
-      initialChain = ['CCBILL', 'CHECKOUT', 'NUVEI'];
+      // High-conversion creator/media routing: CCBILL -> CHECKOUT -> STRIPE -> NUVEI
+      initialChain = ['CCBILL', 'CHECKOUT', 'STRIPE', 'NUVEI'];
       ruleMatched = 'RULE_CREATOR_HIGH_CONVERSION';
       reason = 'High-conversion creator platform routing with fallback cascade';
     } else if (isEeaOrUk) {
-      // European domestic routing: CHECKOUT (EU licensed) -> NUVEI -> CCBILL
-      initialChain = ['CHECKOUT', 'NUVEI', 'CCBILL'];
+      // European domestic routing: CHECKOUT (EU licensed) -> STRIPE -> NUVEI
+      initialChain = ['CHECKOUT', 'STRIPE', 'NUVEI'];
       ruleMatched = 'RULE_EUROPE_DOMESTIC';
       reason = 'European domestic card routing to maximize bank authorization';
     } else {
-      // US and Rest of World: CHECKOUT -> NUVEI -> CCBILL
-      initialChain = ['CHECKOUT', 'NUVEI', 'MOCK'];
+      // US and Rest of World: STRIPE -> CHECKOUT -> NUVEI
+      initialChain = ['STRIPE', 'CHECKOUT', 'NUVEI', 'MOCK'];
       ruleMatched = 'RULE_GLOBAL_REST_OF_WORLD';
-      reason = 'Global least-cost card routing with automatic failovers';
+      reason = 'Global Tier-1 card routing with automatic failovers';
     }
 
     // 3. Circuit Breaker Filtering: Skip unhealthy gateways

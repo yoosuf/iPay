@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { PaymentGatewayFactory } from './factory/payment-gateway.factory';
 import { MockGatewayAdapter } from './adapters/mock/mock-gateway.adapter';
 import {
+  StripeGatewayAdapter,
+  PayPalGatewayAdapter,
   CheckoutGatewayAdapter,
   NuveiGatewayAdapter,
   CCBillGatewayAdapter,
@@ -12,6 +14,8 @@ import {
 @Module({
   providers: [
     MockGatewayAdapter,
+    StripeGatewayAdapter,
+    PayPalGatewayAdapter,
     CheckoutGatewayAdapter,
     NuveiGatewayAdapter,
     CCBillGatewayAdapter,

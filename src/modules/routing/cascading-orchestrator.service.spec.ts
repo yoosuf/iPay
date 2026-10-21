@@ -5,6 +5,8 @@ import { CircuitBreakerService } from './circuit-breaker.service';
 import { PaymentGatewayFactory } from '../gateways/factory/payment-gateway.factory';
 import { MockGatewayAdapter } from '../gateways/adapters/mock/mock-gateway.adapter';
 import {
+  StripeGatewayAdapter,
+  PayPalGatewayAdapter,
   CheckoutGatewayAdapter,
   NuveiGatewayAdapter,
   CCBillGatewayAdapter,
@@ -25,6 +27,8 @@ describe('CascadingOrchestratorService (Never-Be-A-Blocker Engine)', () => {
 
     factory = new PaymentGatewayFactory(
       new MockGatewayAdapter(),
+      new StripeGatewayAdapter(),
+      new PayPalGatewayAdapter(),
       new CheckoutGatewayAdapter(),
       new NuveiGatewayAdapter(),
       new CCBillGatewayAdapter(),
@@ -71,7 +75,7 @@ describe('CascadingOrchestratorService (Never-Be-A-Blocker Engine)', () => {
     expect(res.routingSummary.initialGateway).toBe('CHECKOUT');
     expect(res.routingSummary.finalGateway).toBe('NUVEI'); // Successfully captured via Nuvei!
     expect(res.routingSummary.cascaded).toBe(true);
-    expect(res.routingSummary.cascadeAttemptsCount).toBe(2);
+    expect(res.routingSummary.cascadeAttemptsCount).toBe(3);
     expect(res.routingSummary.message).toContain('successfully captured via secondary acquirer');
   });
 

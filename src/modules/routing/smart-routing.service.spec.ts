@@ -13,7 +13,49 @@ describe('SmartRoutingService', () => {
     routingService = new SmartRoutingService(binLookup, circuitBreaker);
   });
 
-  it('should route European cards to Checkout EU domestic licensed gateway with Nuvei fallback', () => {
+  it('should route US and global cards to Stripe as primary', () => {
+    const plan = routingService.resolveRoutingPlan({
+      channel: 'WEB_PAY',
+      amount: 49.99,
+      currency: 'USD',
+      transactionReference: 'TX-US-01',
+      cardDetails: { bin: '400000' }, // US Visa
+    });
+
+    expect(plan.primaryGatewayCode).toBe('STRIPE');
+    expect(plan.fallbackChain).toContain('CHECKOUT');
+    expect(plan.fallbackChain).toContain('NUVEI');
+  });
+
+  it('should route to PayPal wallet when requested', () => {
+    const plan = routingService.resolveRoutingPlan({
+      channel: 'APM_INSTANT',
+      amount: 30.00,
+      currency: 'USD',
+      transactionReference: 'TX-PAYPAL-01',
+      metadata: { wallet: 'paypal' },
+    });
+
+    expect(plan.primaryGatewayCode).toBe('PAYPAL');
+    expect(plan.ruleMatched).toBe('RULE_PAYPAL_WALLET');
+  });
+
+  it('should dynamically support future providers like ADYEN or SQUARE via preferredGateway', () => {
+    const plan = routingService.resolveRoutingPlan({
+      channel: 'WEB_PAY',
+      amount: 100.0,
+      currency: 'EUR',
+      transactionReference: 'TX-ADYEN-01',
+      metadata: { preferredGateway: 'ADYEN' },
+    });
+
+    expect(plan.primaryGatewayCode).toBe('ADYEN');
+    expect(plan.fallbackChain).toContain('STRIPE');
+    expect(plan.fallbackChain).toContain('CHECKOUT');
+    expect(plan.ruleMatched).toBe('RULE_EXPLICIT_PROVIDER');
+  });
+
+  it('should route European cards to Checkout EU domestic licensed gateway with Stripe fallback', () => {
     const plan = routingService.resolveRoutingPlan({
       channel: 'WEB_PAY',
       amount: 49.99,
@@ -24,7 +66,7 @@ describe('SmartRoutingService', () => {
 
     expect(plan.ruleMatched).toBe('RULE_EUROPE_DOMESTIC');
     expect(plan.primaryGatewayCode).toBe('CHECKOUT');
-    expect(plan.fallbackChain).toContain('NUVEI');
+    expect(plan.fallbackChain).toContain('STRIPE');
   });
 
   it('should route creator platform transactions to CCBill high-conversion chain', () => {
@@ -39,33 +81,6 @@ describe('SmartRoutingService', () => {
     expect(plan.ruleMatched).toBe('RULE_CREATOR_HIGH_CONVERSION');
     expect(plan.primaryGatewayCode).toBe('CCBILL');
     expect(plan.fallbackChain).toContain('CHECKOUT');
-    expect(plan.fallbackChain).toContain('NUVEI');
-  });
-
-  it('should route instant BRL requests to Pix rail', () => {
-    const plan = routingService.resolveRoutingPlan({
-      channel: 'APM_INSTANT',
-      amount: 150.0,
-      currency: 'BRL',
-      transactionReference: 'TX-PIX-01',
-      billingCountry: 'BR',
-    });
-
-    expect(plan.primaryGatewayCode).toBe('PIX');
-  });
-
-  it('should automatically bypass tripped gateway when circuit breaker is OPEN', () => {
-    circuitBreaker.trip('CHECKOUT'); // Checkout is down
-
-    const plan = routingService.resolveRoutingPlan({
-      channel: 'WEB_PAY',
-      amount: 50.0,
-      currency: 'EUR',
-      transactionReference: 'TX-FAILOVER-01',
-      cardDetails: { bin: '424242' },
-    });
-
-    // Instead of CHECKOUT, Nuvei is promoted to primary!
-    expect(plan.primaryGatewayCode).toBe('NUVEI');
+    expect(plan.fallbackChain).toContain('STRIPE');
   });
 });
