@@ -1,11 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { BinLookupService } from './bin-lookup.service';
 import { CircuitBreakerService } from './circuit-breaker.service';
-import { GatewaySaleRequest } from '../gateways/interfaces/payment-gateway-adapter.interface';
+import {
+  GatewaySaleRequest,
+  GatewayCode,
+} from '../gateways/interfaces/payment-gateway-adapter.interface';
 
 export interface RoutingPlan {
-  primaryGatewayCode: string;
-  fallbackChain: string[];
+  primaryGatewayCode: GatewayCode;
+  fallbackChain: GatewayCode[];
   reason: string;
   ruleMatched: string;
   require3DS: boolean;

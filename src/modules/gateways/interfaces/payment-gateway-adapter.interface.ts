@@ -51,7 +51,7 @@ export interface GatewayBaseRequest {
   credentials?: GatewayCredentials;
   transactionReference: string;
   amount: number;
-  currency: string;
+  currency: CurrencyCode;
   idempotencyKey?: string;
   metadata?: Record<string, unknown>;
 }
@@ -79,31 +79,127 @@ export interface GatewaySaleRequest extends GatewayBaseRequest {
   billingCountry?: string;
 }
 
-export interface GatewayPaymentResult {
-  success: boolean;
-  status: 'CAPTURED' | 'AUTHORIZED' | 'PENDING' | 'DECLINED' | 'ERROR';
+export type CardBrand =
+  | 'VISA'
+  | 'MASTERCARD'
+  | 'AMEX'
+  | 'DISCOVER'
+  | 'JCB'
+  | 'DINERS'
+  | 'UNIONPAY'
+  | 'UNKNOWN';
+
+export type KnownGatewayCode =
+  | 'STRIPE'
+  | 'PAYPAL'
+  | 'CHECKOUT'
+  | 'NUVEI'
+  | 'CCBILL'
+  | 'PIX'
+  | 'CRYPTO'
+  | 'MOCK';
+
+export type GatewayCode = KnownGatewayCode | (string & {});
+
+export type KnownCurrency =
+  | 'USD'
+  | 'EUR'
+  | 'GBP'
+  | 'CAD'
+  | 'AUD'
+  | 'JPY'
+  | 'BRL'
+  | 'USDT'
+  | 'USDC';
+
+export type CurrencyCode = KnownCurrency | (string & {});
+
+export interface CardSummary {
+  brand: CardBrand | string;
+  last4: string;
+  expMonth?: string;
+  expYear?: string;
+}
+
+export interface DepositDetails {
+  addressOrPixKey?: string;
+  qrCodeUrl?: string;
+  expiresAt?: Date;
+}
+
+export interface GatewayPaymentCaptured {
+  success: true;
+  status: 'CAPTURED' | 'AUTHORIZED';
+  gatewayTransactionId: string;
+  gatewayAuthCode?: string;
+  rawResponseCode?: string;
+  rawResponseMessage?: string;
+  cardDetails?: CardSummary;
+  checkoutUrl?: string;
+  depositDetails?: DepositDetails;
+  rawPayload?: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
+  normalizedErrorCode?: never;
+  normalizedErrorMessage?: never;
+  isCascadable?: never;
+}
+
+export interface GatewayPaymentDeclined {
+  success: false;
+  status: 'DECLINED';
+  normalizedErrorCode: NormalizedErrorCode;
+  normalizedErrorMessage: string;
+  isCascadable: boolean;
   gatewayTransactionId?: string;
   gatewayAuthCode?: string;
   rawResponseCode?: string;
   rawResponseMessage?: string;
-  normalizedErrorCode?: NormalizedErrorCode;
-  normalizedErrorMessage?: string;
-  isCascadable?: boolean;
-  cardDetails?: {
-    brand: string;
-    last4: string;
-    expMonth?: string;
-    expYear?: string;
-  };
+  cardDetails?: CardSummary;
   checkoutUrl?: string;
-  depositDetails?: {
-    addressOrPixKey?: string;
-    qrCodeUrl?: string;
-    expiresAt?: Date;
-  };
+  depositDetails?: DepositDetails;
   rawPayload?: Record<string, unknown>;
   metadata?: Record<string, unknown>;
 }
+
+export interface GatewayPaymentPending {
+  success: true;
+  status: 'PENDING';
+  gatewayTransactionId?: string;
+  gatewayAuthCode?: string;
+  checkoutUrl?: string;
+  depositDetails?: DepositDetails;
+  rawResponseCode?: string;
+  rawResponseMessage?: string;
+  cardDetails?: CardSummary;
+  rawPayload?: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
+  normalizedErrorCode?: never;
+  normalizedErrorMessage?: never;
+  isCascadable?: never;
+}
+
+export interface GatewayPaymentError {
+  success: false;
+  status: 'ERROR';
+  normalizedErrorCode: NormalizedErrorCode;
+  normalizedErrorMessage: string;
+  isCascadable?: boolean;
+  gatewayTransactionId?: string;
+  gatewayAuthCode?: string;
+  rawResponseCode?: string;
+  rawResponseMessage?: string;
+  cardDetails?: CardSummary;
+  checkoutUrl?: string;
+  depositDetails?: DepositDetails;
+  rawPayload?: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
+}
+
+export type GatewayPaymentResult =
+  | GatewayPaymentCaptured
+  | GatewayPaymentDeclined
+  | GatewayPaymentPending
+  | GatewayPaymentError;
 
 export interface GatewayRefundRequest extends GatewayBaseRequest {
   originalGatewayTransactionId: string;
@@ -111,17 +207,40 @@ export interface GatewayRefundRequest extends GatewayBaseRequest {
   reason?: string;
 }
 
-export interface GatewayRefundResult {
-  success: boolean;
+export interface GatewayRefundSuccess {
+  success: true;
+  status: 'SUCCESS';
+  gatewayRefundId: string;
+  rawPayload?: Record<string, unknown>;
+  normalizedErrorCode?: never;
+  normalizedErrorMessage?: never;
+}
+
+export interface GatewayRefundPending {
+  success: true;
+  status: 'PENDING';
   gatewayRefundId?: string;
-  status: 'SUCCESS' | 'PENDING' | 'FAILED';
+  rawPayload?: Record<string, unknown>;
+  normalizedErrorCode?: never;
+  normalizedErrorMessage?: never;
+}
+
+export interface GatewayRefundFailed {
+  success: false;
+  status: 'FAILED';
+  gatewayRefundId?: string;
   normalizedErrorCode?: NormalizedErrorCode;
   normalizedErrorMessage?: string;
   rawPayload?: Record<string, unknown>;
 }
 
+export type GatewayRefundResult =
+  | GatewayRefundSuccess
+  | GatewayRefundPending
+  | GatewayRefundFailed;
+
 export interface IPaymentGatewayAdapter {
-  readonly gatewayCode: string;
+  readonly gatewayCode: GatewayCode;
   sale(request: GatewaySaleRequest): Promise<GatewayPaymentResult>;
   refund(request: GatewayRefundRequest): Promise<GatewayRefundResult>;
   tokenize?(request: GatewayBaseRequest & { cardDetails: CardDetailsInput }): Promise<GatewayPaymentResult>;

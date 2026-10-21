@@ -1,5 +1,8 @@
 import { Injectable, BadRequestException, Logger } from '@nestjs/common';
-import { IPaymentGatewayAdapter } from '../interfaces/payment-gateway-adapter.interface';
+import {
+  IPaymentGatewayAdapter,
+  GatewayCode,
+} from '../interfaces/payment-gateway-adapter.interface';
 import { MockGatewayAdapter } from '../adapters/mock/mock-gateway.adapter';
 import {
   StripeGatewayAdapter,
@@ -49,13 +52,13 @@ export class PaymentGatewayFactory {
   /**
    * Dynamically registers any new / custom provider at runtime without modifying code.
    */
-  registerDynamicProvider(gatewayCode: string, config: { endpoint?: string; supportedCurrencies?: string[] } = {}): IPaymentGatewayAdapter {
+  registerDynamicProvider(gatewayCode: GatewayCode, config: { endpoint?: string; supportedCurrencies?: string[] } = {}): IPaymentGatewayAdapter {
     const dynamicAdapter = new DynamicConfigurableGatewayAdapter(gatewayCode.toUpperCase(), config);
     this.registerAdapter(dynamicAdapter);
     return dynamicAdapter;
   }
 
-  getAdapter(gatewayCode: string): IPaymentGatewayAdapter {
+  getAdapter(gatewayCode: GatewayCode): IPaymentGatewayAdapter {
     const code = gatewayCode.toUpperCase();
     let adapter = this.adapters.get(code);
 
@@ -68,11 +71,11 @@ export class PaymentGatewayFactory {
     return adapter;
   }
 
-  hasAdapter(gatewayCode: string): boolean {
+  hasAdapter(gatewayCode: GatewayCode): boolean {
     return this.adapters.has(gatewayCode.toUpperCase());
   }
 
-  listSupportedGateways(): string[] {
+  listSupportedGateways(): GatewayCode[] {
     return Array.from(this.adapters.keys());
   }
 }

@@ -9,6 +9,10 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  PaymentChannel,
+  CurrencyCode,
+} from '../../gateways/interfaces/payment-gateway-adapter.interface';
 
 export class CardDetailsDto {
   @ApiPropertyOptional({ example: '4242424242424242' })
@@ -54,14 +58,14 @@ export class CreateChargeDto {
 
   @ApiProperty({ example: 'USD', description: 'ISO 4217 Currency (USD, EUR, BRL) or CRYPTO (USDT, USDC)' })
   @IsString()
-  currency!: string;
+  currency!: CurrencyCode;
 
   @ApiProperty({
     example: 'WEB_PAY',
     enum: ['CARD_PRESENT', 'WEB_PAY', 'TOKEN_PAY', 'QR', 'APM_INSTANT', 'CRYPTO'],
   })
   @IsIn(['CARD_PRESENT', 'WEB_PAY', 'TOKEN_PAY', 'QR', 'APM_INSTANT', 'CRYPTO'])
-  channel!: 'CARD_PRESENT' | 'WEB_PAY' | 'TOKEN_PAY' | 'QR' | 'APM_INSTANT' | 'CRYPTO';
+  channel!: PaymentChannel;
 
   @ApiProperty({ example: 'TX-20261021-99882', description: 'Unique Merchant Transaction Reference' })
   @IsString()

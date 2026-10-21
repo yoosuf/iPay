@@ -8,40 +8,40 @@ import { PaymentGatewayFactory } from '../gateways/factory/payment-gateway.facto
 import {
   GatewaySaleRequest,
   GatewayPaymentResult,
+  PaymentStatus,
+  GatewayCode,
+  CurrencyCode,
+  NormalizedErrorCode,
+  CardSummary,
+  DepositDetails,
 } from '../gateways/interfaces/payment-gateway-adapter.interface';
 import { PaymentTransactionEntity } from '../../database/entities/payment-transaction.entity';
 import { CascadeAttemptEntity } from '../../database/entities/cascade-attempt.entity';
 import { PaymentCapturedEvent, PaymentDeclinedEvent } from '../../common/events/domain-events';
+import { assertValidTransition } from '../payments/domain/transaction-state-machine';
 
 export interface CascadeAuditRecord {
   attemptNumber: number;
-  gatewayCode: string;
-  status: string;
+  gatewayCode: GatewayCode;
+  status: PaymentStatus | 'ERROR';
   rawResponseCode?: string;
-  normalizedErrorCode?: string;
+  normalizedErrorCode?: NormalizedErrorCode | string;
   latencyMs: number;
 }
 
 export interface OrchestratedPaymentResponse {
   success: boolean;
-  status: string;
+  status: PaymentStatus;
   transactionReference: string;
   gatewayTransactionId?: string;
   authorizationCode?: string;
   amount: number;
-  currency: string;
-  cardSummary?: {
-    brand: string;
-    last4: string;
-  };
-  depositDetails?: {
-    addressOrPixKey?: string;
-    qrCodeUrl?: string;
-    expiresAt?: Date;
-  };
+  currency: CurrencyCode;
+  cardSummary?: CardSummary;
+  depositDetails?: DepositDetails;
   routingSummary: {
-    initialGateway: string;
-    finalGateway: string;
+    initialGateway: GatewayCode;
+    finalGateway: GatewayCode;
     cascaded: boolean;
     cascadeAttemptsCount: number;
     ruleMatched: string;
@@ -124,8 +124,8 @@ export class CascadingOrchestratorService {
         auditLog.push({
           attemptNumber,
           gatewayCode: currentGateway,
-          status: 'ERROR',
-          normalizedErrorCode: 'GATEWAY_UNAVAILABLE',
+          status: 'FAILED',
+          normalizedErrorCode: NormalizedErrorCode.GATEWAY_UNAVAILABLE,
           latencyMs,
         });
 
@@ -138,6 +138,12 @@ export class CascadingOrchestratorService {
     const isSuccess = lastResult?.success ?? false;
     const finalGateway = successfulGateway;
     const wasCascaded = auditLog.length > 1 && isSuccess;
+    const finalStatus: PaymentStatus = isSuccess
+      ? 'CAPTURED'
+      : (lastResult?.status as PaymentStatus) || 'DECLINED';
+
+    // Validate that initial state transition is legal according to FSM rules
+    assertValidTransition('INITIATED', finalStatus);
 
     // Persist to PostgreSQL if database repository is available
     if (this.txRepo) {
@@ -152,7 +158,7 @@ export class CascadingOrchestratorService {
           channel: request.channel,
           gatewayCode: finalGateway,
           gatewayTransactionId: lastResult?.gatewayTransactionId,
-          status: isSuccess ? 'CAPTURED' : lastResult?.status || 'DECLINED',
+          status: finalStatus,
           customerEmail: request.customerEmail,
           customerReference: request.customerReference,
           errorCode: lastResult?.normalizedErrorCode,
@@ -231,7 +237,7 @@ export class CascadingOrchestratorService {
 
     return {
       success: isSuccess,
-      status: lastResult?.status || 'FAILED',
+      status: (lastResult?.status as PaymentStatus) || (isSuccess ? 'CAPTURED' : 'FAILED'),
       transactionReference: request.transactionReference,
       gatewayTransactionId: lastResult?.gatewayTransactionId,
       authorizationCode: lastResult?.gatewayAuthCode,

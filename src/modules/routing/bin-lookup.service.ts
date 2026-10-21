@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
+import { CardBrand } from '../gateways/interfaces/payment-gateway-adapter.interface';
 
 export interface BinMetadata {
-  brand: 'VISA' | 'MASTERCARD' | 'AMEX' | 'DISCOVER' | 'UNKNOWN';
+  brand: CardBrand;
   countryCode: string; // ISO 3166-1 alpha-2 (e.g. 'US', 'GB', 'DE', 'BR')
   cardType: 'DEBIT' | 'CREDIT' | 'PREPAID';
   isDomestic: (merchantCountry: string) => boolean;

@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { GatewayCode } from '../gateways/interfaces/payment-gateway-adapter.interface';
 
 export type CircuitState = 'CLOSED' | 'OPEN' | 'HALF_OPEN';
 
@@ -17,7 +18,7 @@ export class CircuitBreakerService {
   private readonly MIN_SAMPLE_SIZE = 5;
   private readonly COOLDOWN_MS = 60000; // 60 seconds
 
-  isHealthy(gatewayCode: string): boolean {
+  isHealthy(gatewayCode: GatewayCode): boolean {
     const code = gatewayCode.toUpperCase();
     const entry = this.circuitStates.get(code);
 
@@ -39,7 +40,7 @@ export class CircuitBreakerService {
     return true; // HALF_OPEN allows canary traffic
   }
 
-  recordResult(gatewayCode: string, isSuccess: boolean): void {
+  recordResult(gatewayCode: GatewayCode, isSuccess: boolean): void {
     const code = gatewayCode.toUpperCase();
     let history = this.metrics.get(code);
     if (!history) {
