@@ -100,3 +100,35 @@ flowchart TB
 ### Non-Goals
 - **No Monolithic Front-End UI:** Presentation views belong in your client applications. This service provides headless REST endpoints and ephemeral hosted checkout tokens.
 - **No Direct Cardholder Data (CHD) Storage:** Zero raw credit card PAN or CVV storage (PCI-DSS SAQ-A compliance via client-side tokenization and PSP hosted fields).
+
+---
+
+## 5. Production Deployment Runbook
+
+HS Payment Services is packaged as an Enterprise Modular Monolith ready for immediate containerized deployment across AWS, GCP, Azure, or private cloud infrastructure.
+
+### Quickstart A: Production Docker Compose Stack
+Brings up PostgreSQL 16, Redis 7, and the compiled NestJS microservice with automatic health checks:
+```bash
+docker compose -f docker/docker-compose.yml up --build -d
+```
+
+### Quickstart B: Kubernetes Deployment (EKS / GKE / AKS)
+Deploys 3 replicas with Horizontal Pod Autoscaling (HPA) and rolling updates:
+```bash
+kubectl apply -f k8s/configmap.yaml
+kubectl apply -f k8s/deployment.yaml
+```
+
+### Quickstart C: Bare-Metal / Serverless (Cloud Run / AWS ECS)
+```bash
+npm install --production=false
+npm run build
+npm run start:prod
+```
+
+### Production Health Probes
+- **Liveness:** `GET /health/live` (process uptime)
+- **Readiness:** `GET /health/ready` (active PostgreSQL + Redis connectivity check)
+- **Interactive Swagger Docs:** `GET /docs` (OpenAPI 3.0 specification)
+
