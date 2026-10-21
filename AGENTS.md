@@ -10,11 +10,13 @@ All technical specifications and system designs are located in `docs/`:
 - `04_API_SPECIFICATION.md`: REST endpoints, idempotency headers, OpenAPI schemas.
 - `05_SECURITY_AUTHENTICATION_AND_TENANCY.md`: OAuth2/API Key guards, PCI-DSS compliance, AES-256-GCM.
 - `06_IMPLEMENTATION_ROADMAP_AND_PROJECT_STRUCTURE.md`: 5-phase execution plan and canonical layout.
+- `07_GLOBAL_PAYMENT_ORCHESTRATION_AND_SMART_ROUTING.md`: Multi-acquirer cascading, BIN domestic routing, circuit breakers, APM/Crypto rails.
 
 ## 2. Dedicated Agentic Skills
 Specialized skills are available in `.agents/skills/`:
 - `payment-gateway-adapter`: Building and testing PSP adapters (Till, Payrix, Stripe, Mock).
 - `payment-idempotency-and-state`: Implementing distributed idempotency locks, Redis Redlock, and state transitions.
+- `payment-smart-routing-and-cascade`: Multi-acquirer cascading fallbacks, BIN routing rules, circuit breakers, and APMs.
 - `payment-webhook-pipeline`: Implementing inbound raw body HMAC signature validation and BullMQ event dispatch.
 - `payment-multitenancy-security`: Enforcing AsyncLocalStorage tenant scoping, AES-256-GCM credential encryption, and API keys.
 - `payment-e2e-testing`: Setting up Testcontainers (Postgres + Redis), mock gateway scenarios, and concurrency tests.
