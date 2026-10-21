@@ -22,16 +22,16 @@ Designed from the ground up to power **any application type**—including **Glob
 
 | # | Document | Purpose & Key Topics |
 |---|---|---|
-| **01** | [01_ARCHITECTURE_OVERVIEW.md](01_ARCHITECTURE_OVERVIEW.md) | High-level architecture, C4 container & component diagrams, Hexagonal (Ports & Adapters) design, tech stack. |
-| **02** | [02_DOMAIN_MODEL_AND_DATABASE_SCHEMA.md](02_DOMAIN_MODEL_AND_DATABASE_SCHEMA.md) | Universal domain entities, transaction state machines, ER diagrams, PostgreSQL 16 DDL, and indexes. |
-| **03** | [03_PAYMENT_GATEWAY_ADAPTER_SPEC.md](03_PAYMENT_GATEWAY_ADAPTER_SPEC.md) | Unified `IPaymentGatewayAdapter` interface, driver lifecycle, multi-acquirer mappings, error normalization. |
-| **04** | [04_API_SPECIFICATION.md](04_API_SPECIFICATION.md) | Application-agnostic REST endpoints, idempotency semantics, OpenAPI/Swagger schemas, error responses (RFC 7807). |
-| **05** | [05_SECURITY_AUTHENTICATION_AND_TENANCY.md](05_SECURITY_AUTHENTICATION_AND_TENANCY.md) | OAuth2/API Key authentication, multi-tenant resolution, PCI-DSS compliance scope, tokenization & encryption. |
-| **06** | [06_IMPLEMENTATION_ROADMAP_AND_PROJECT_STRUCTURE.md](06_IMPLEMENTATION_ROADMAP_AND_PROJECT_STRUCTURE.md) | Canonical NestJS directory structure, modular boundaries, phased implementation plan, testing strategy. |
-| **07** | [07_GLOBAL_PAYMENT_ORCHESTRATION_AND_SMART_ROUTING.md](07_GLOBAL_PAYMENT_ORCHESTRATION_AND_SMART_ROUTING.md) | Global multi-acquirer cascading, BIN domestic routing, circuit breakers, APMs (Pix/UPI), and Crypto rails. |
-| **08** | [08_SUBSCRIPTIONS_RECURRING_AND_BILLING_ENGINE.md](08_SUBSCRIPTIONS_RECURRING_AND_BILLING_ENGINE.md) | Subscription plans, recurring token billing, proration, grace periods, dunning & smart retry schedules. |
-| **09** | [09_MARKETPLACES_SPLIT_PAYMENTS_AND_PAYOUTS.md](09_MARKETPLACES_SPLIT_PAYMENTS_AND_PAYOUTS.md) | Multi-party split payments, platform take-rates, creator/vendor wallets, and global disbursements (ACH, SEPA, Crypto). |
-| **10** | [10_DISPUTES_FRAUD_PREVENTION_AND_CHARGEBACKS.md](10_DISPUTES_FRAUD_PREVENTION_AND_CHARGEBACKS.md) | Multi-tier fraud defense, dynamic 3DS2 liability shift, Ethoca/Verifi pre-chargeback alerts, and dispute representment. |
+| **01** | [01_ARCHITECTURE_OVERVIEW.md](docs/01_ARCHITECTURE_OVERVIEW.md) | High-level architecture, C4 container & component diagrams, Hexagonal (Ports & Adapters) design, tech stack. |
+| **02** | [02_DOMAIN_MODEL_AND_DATABASE_SCHEMA.md](docs/02_DOMAIN_MODEL_AND_DATABASE_SCHEMA.md) | Universal domain entities, transaction state machines, ER diagrams, PostgreSQL 16 DDL, and indexes. |
+| **03** | [03_PAYMENT_GATEWAY_ADAPTER_SPEC.md](docs/03_PAYMENT_GATEWAY_ADAPTER_SPEC.md) | Unified `IPaymentGatewayAdapter` interface, driver lifecycle, multi-acquirer mappings, error normalization. |
+| **04** | [04_API_SPECIFICATION.md](docs/04_API_SPECIFICATION.md) | Application-agnostic REST endpoints, idempotency semantics, OpenAPI/Swagger schemas, error responses (RFC 7807). |
+| **05** | [05_SECURITY_AUTHENTICATION_AND_TENANCY.md](docs/05_SECURITY_AUTHENTICATION_AND_TENANCY.md) | OAuth2/API Key authentication, multi-tenant resolution, PCI-DSS compliance scope, tokenization & encryption. |
+| **06** | [06_IMPLEMENTATION_ROADMAP_AND_PROJECT_STRUCTURE.md](docs/06_IMPLEMENTATION_ROADMAP_AND_PROJECT_STRUCTURE.md) | Canonical NestJS directory structure, modular boundaries, phased implementation plan, testing strategy. |
+| **07** | [07_GLOBAL_PAYMENT_ORCHESTRATION_AND_SMART_ROUTING.md](docs/07_GLOBAL_PAYMENT_ORCHESTRATION_AND_SMART_ROUTING.md) | Global multi-acquirer cascading, BIN domestic routing, circuit breakers, APMs (Pix/UPI), and Crypto rails. |
+| **08** | [08_SUBSCRIPTIONS_RECURRING_AND_BILLING_ENGINE.md](docs/08_SUBSCRIPTIONS_RECURRING_AND_BILLING_ENGINE.md) | Subscription plans, recurring token billing, proration, grace periods, dunning & smart retry schedules. |
+| **09** | [09_MARKETPLACES_SPLIT_PAYMENTS_AND_PAYOUTS.md](docs/09_MARKETPLACES_SPLIT_PAYMENTS_AND_PAYOUTS.md) | Multi-party split payments, platform take-rates, creator/vendor wallets, and global disbursements (ACH, SEPA, Crypto). |
+| **10** | [10_DISPUTES_FRAUD_PREVENTION_AND_CHARGEBACKS.md](docs/10_DISPUTES_FRAUD_PREVENTION_AND_CHARGEBACKS.md) | Multi-tier fraud defense, dynamic 3DS2 liability shift, Ethoca/Verifi pre-chargeback alerts, and dispute representment. |
 
 ---
 
@@ -108,13 +108,13 @@ flowchart TB
 HS Payment Services is packaged as an Enterprise Modular Monolith ready for immediate containerized deployment across AWS, GCP, Azure, or private cloud infrastructure.
 
 ### Quickstart A: Production Docker Compose Stack
-Brings up PostgreSQL 16, Redis 7, and the compiled NestJS microservice with automatic health checks:
+Brings up PostgreSQL 16, Redis 7, and the compiled NestJS microservice with automatic health checks via [docker/docker-compose.yml](docker/docker-compose.yml):
 ```bash
 docker compose -f docker/docker-compose.yml up --build -d
 ```
 
 ### Quickstart B: Kubernetes Deployment (EKS / GKE / AKS)
-Deploys 3 replicas with Horizontal Pod Autoscaling (HPA) and rolling updates:
+Deploys 3 replicas with Horizontal Pod Autoscaling (HPA) and rolling updates via [k8s/configmap.yaml](k8s/configmap.yaml) and [k8s/deployment.yaml](k8s/deployment.yaml):
 ```bash
 kubectl apply -f k8s/configmap.yaml
 kubectl apply -f k8s/deployment.yaml
