@@ -76,10 +76,12 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getCachedResult(key: string): Promise<string | null> {
-    return this.client.get(`idemp:${key}`);
+    const redisKey = key.startsWith('idemp:') ? key : `idemp:${key}`;
+    return this.client.get(redisKey);
   }
 
   async setCachedResult(key: string, data: string, ttlSeconds: number = 86400): Promise<void> {
-    await this.client.set(`idemp:${key}`, data, 'EX', ttlSeconds);
+    const redisKey = key.startsWith('idemp:') ? key : `idemp:${key}`;
+    await this.client.set(redisKey, data, 'EX', ttlSeconds);
   }
 }

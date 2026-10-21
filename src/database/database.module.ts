@@ -34,6 +34,12 @@ import { SeedService } from './seed.service';
         ],
         synchronize: true, // Auto-schema sync in development / container
         logging: false,
+        extra: {
+          max: Number(config.get<number>('DB_POOL_MAX', 50)),
+          min: Number(config.get<number>('DB_POOL_MIN', 10)),
+          connectionTimeoutMillis: 5000,
+          idleTimeoutMillis: 30000,
+        },
       }),
     }),
     TypeOrmModule.forFeature([

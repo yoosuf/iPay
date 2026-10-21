@@ -47,7 +47,14 @@ async function bootstrap() {
   SwaggerModule.setup('docs', app, document);
 
   const port = process.env.PORT || 3000;
-  await app.listen(port);
+  const server = await app.listen(port);
+
+  // High-concurrency socket optimization: keepAliveTimeout must exceed upstream ALB / Nginx 60s idle timeout
+  if (server && 'keepAliveTimeout' in server) {
+    (server as any).keepAliveTimeout = 65000;
+    (server as any).headersTimeout = 66000;
+  }
+
   logger.log(`🚀 HS Payment Services running on: http://localhost:${port}`);
   logger.log(`📚 Interactive Swagger API Docs available at: http://localhost:${port}/docs`);
 }

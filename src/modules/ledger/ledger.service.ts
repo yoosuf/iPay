@@ -148,20 +148,25 @@ export class LedgerService {
     amount: number,
     destinationRail: 'LOCAL_BANK' | 'SEPA' | 'CRYPTO_USDT' | 'PAYPAL',
   ): Promise<{ payoutId: string; remainingBalance: number }> {
-    const account = await this.accountRepo.findOne({ where: { accountCode } });
-    if (!account) {
-      throw new NotFoundException(`Ledger account '${accountCode}' not found`);
-    }
-
-    if (Number(account.availableForPayout) < amount) {
-      throw new BadRequestException(
-        `Insufficient available payout balance: Available $${account.availableForPayout}, Requested $${amount}`,
-      );
-    }
-
     const payoutId = `PAYOUT-${Date.now()}-${uuidv4().slice(0, 6)}`;
 
-    await this.dataSource.transaction(async (manager) => {
+    const remainingBalance = await this.dataSource.transaction(async (manager) => {
+      // Concurrency safety: Pessimistic write lock (SELECT ... FOR UPDATE) prevents race conditions
+      const account = await manager.findOne(LedgerAccountEntity, {
+        where: { accountCode },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!account) {
+        throw new NotFoundException(`Ledger account '${accountCode}' not found`);
+      }
+
+      if (Number(account.availableForPayout) < amount) {
+        throw new BadRequestException(
+          `Insufficient available payout balance: Available $${account.availableForPayout}, Requested $${amount}`,
+        );
+      }
+
       const payoutEntry = manager.create(LedgerEntryEntity, {
         tenantId,
         journalId: payoutId,
@@ -174,16 +179,18 @@ export class LedgerService {
       });
 
       await manager.save(payoutEntry);
-      await manager.decrement(LedgerAccountEntity, { accountCode }, 'balance', amount);
-      await manager.decrement(LedgerAccountEntity, { accountCode }, 'availableForPayout', amount);
+      account.balance = Number(account.balance) - amount;
+      account.availableForPayout = Number(account.availableForPayout) - amount;
+      await manager.save(account);
+
+      return Number(account.balance);
     });
 
-    const updated = await this.getAccountBalance(accountCode);
-    this.logger.log(`💸 [Payout Disbursed] Account ${accountCode} disbursed $${amount} via ${destinationRail}. Remaining: $${updated.balance}`);
+    this.logger.log(`💸 [Payout Disbursed] Account ${accountCode} disbursed $${amount} via ${destinationRail}. Remaining: $${remainingBalance}`);
 
     return {
       payoutId,
-      remainingBalance: Number(updated.balance),
+      remainingBalance,
     };
   }
 }
