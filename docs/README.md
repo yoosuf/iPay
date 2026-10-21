@@ -2,7 +2,7 @@
 
 Welcome to the specification and architecture suite for **HS Payment Services** (`hs_payment_engine`).
 
-## 10-Document Specification Suite
+## 11-Document Specification Suite
 
 | # | Document | Purpose & Key Topics |
 |---|---|---|
@@ -16,6 +16,7 @@ Welcome to the specification and architecture suite for **HS Payment Services** 
 | **08** | [08_SUBSCRIPTIONS_RECURRING_AND_BILLING_ENGINE.md](08_SUBSCRIPTIONS_RECURRING_AND_BILLING_ENGINE.md) | Subscription plans, recurring token billing, proration, grace periods, dunning & smart retry schedules. |
 | **09** | [09_MARKETPLACES_SPLIT_PAYMENTS_AND_PAYOUTS.md](09_MARKETPLACES_SPLIT_PAYMENTS_AND_PAYOUTS.md) | Multi-party split payments, platform take-rates, creator/vendor wallets, and global disbursements (ACH, SEPA, Crypto). |
 | **10** | [10_DISPUTES_FRAUD_PREVENTION_AND_CHARGEBACKS.md](10_DISPUTES_FRAUD_PREVENTION_AND_CHARGEBACKS.md) | Multi-tier fraud defense, dynamic 3DS2 liability shift, Ethoca/Verifi pre-chargeback alerts, and dispute representment. |
+| **11** | [11_GATEWAY_INTEGRATION_AND_PAYMENT_SETUP_GUIDE.md](11_GATEWAY_INTEGRATION_AND_PAYMENT_SETUP_GUIDE.md) | Step-by-step developer guide for adding new gateway adapters, merchant onboarding, credentials, SAQ-A tokenization, and testing runbook. |
 
 ---
 
