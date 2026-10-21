@@ -3,6 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { TenantEntity } from './entities/tenant.entity';
 import { MerchantAccountEntity } from './entities/merchant-account.entity';
+import { GatewayConfigEntity } from './entities/gateway-config.entity';
+import { EncryptionService } from '../common/crypto/encryption.service';
 
 @Injectable()
 export class SeedService implements OnApplicationBootstrap {
@@ -13,6 +15,9 @@ export class SeedService implements OnApplicationBootstrap {
     private readonly tenantRepo: Repository<TenantEntity>,
     @InjectRepository(MerchantAccountEntity)
     private readonly merchantAccountRepo: Repository<MerchantAccountEntity>,
+    @InjectRepository(GatewayConfigEntity)
+    private readonly gatewayConfigRepo: Repository<GatewayConfigEntity>,
+    private readonly encryptionService: EncryptionService,
   ) {}
 
   async onApplicationBootstrap() {
@@ -34,9 +39,9 @@ export class SeedService implements OnApplicationBootstrap {
       ];
 
       for (const acc of defaultAccounts) {
-        const existing = await this.merchantAccountRepo.findOne({ where: { code: acc.code } });
-        if (!existing) {
-          const created = this.merchantAccountRepo.create({
+        let account = await this.merchantAccountRepo.findOne({ where: { code: acc.code } });
+        if (!account) {
+          account = this.merchantAccountRepo.create({
             tenantId: tenant.id,
             code: acc.code,
             name: acc.name,
@@ -44,12 +49,85 @@ export class SeedService implements OnApplicationBootstrap {
             defaultCurrency: 'USD',
             isActive: true,
           });
-          await this.merchantAccountRepo.save(created);
+          await this.merchantAccountRepo.save(account);
           this.logger.log(`🌱 Seeded Merchant Account: ${acc.code}`);
+        }
+
+        // Seed DB-level Gateway and Digital Wallet configurations for MA_GLOBAL_01
+        if (acc.code === 'MA_GLOBAL_01') {
+          await this.seedGatewayConfigs(tenant.id, account.id);
         }
       }
     } catch (err) {
       this.logger.warn(`Seed check skipped or failed: ${(err as Error).message}`);
+    }
+  }
+
+  private async seedGatewayConfigs(tenantId: string, merchantAccountId: string) {
+    const configsToSeed = [
+      {
+        gatewayCode: 'CHECKOUT',
+        credentials: { apiKey: 'sk_test_checkout', merchantId: 'checkout_mid_default' },
+        publicConfig: { supportedCurrencies: ['USD', 'EUR', 'GBP'] },
+      },
+      {
+        gatewayCode: 'NUVEI',
+        credentials: { merchantId: 'nuvei_merchant_id', merchantSiteId: 'nuvei_site_default' },
+        publicConfig: {},
+      },
+      {
+        gatewayCode: 'CCBILL',
+        credentials: { clientAccount: 'ccbill_client_acc', clientSubAccount: '0001' },
+        publicConfig: {},
+      },
+      {
+        gatewayCode: 'STRIPE',
+        credentials: { apiKey: 'sk_test_stripe' },
+        publicConfig: { publishableKey: 'pk_test_sample' },
+      },
+      {
+        gatewayCode: 'APPLE_PAY',
+        credentials: { cert: '', key: '' },
+        publicConfig: {
+          merchantIdentifier: 'merchant.com.hs.payments',
+          displayName: 'HS Payment Services',
+          supportedNetworks: ['visa', 'masterCard', 'amex', 'discover', 'jcb'],
+          merchantCapabilities: ['supports3DS', 'supportsCredit', 'supportsDebit'],
+          countryCode: 'US',
+          currencyCode: 'USD',
+        },
+      },
+      {
+        gatewayCode: 'GOOGLE_PAY',
+        credentials: {},
+        publicConfig: {
+          merchantId: '12345678901234567890',
+          merchantName: 'HS Payment Services',
+          publishableKey: 'pk_test_sample',
+          environment: 'TEST',
+        },
+      },
+    ];
+
+    for (const item of configsToSeed) {
+      const existing = await this.gatewayConfigRepo.findOne({
+        where: { merchantAccountId, gatewayCode: item.gatewayCode },
+      });
+
+      if (!existing) {
+        const encrypted = this.encryptionService.encrypt(item.credentials);
+        const created = this.gatewayConfigRepo.create({
+          tenantId,
+          merchantAccountId,
+          gatewayCode: item.gatewayCode,
+          encryptedCredentials: encrypted,
+          publicConfig: item.publicConfig,
+          environment: 'SANDBOX',
+          isEnabled: true,
+        });
+        await this.gatewayConfigRepo.save(created);
+        this.logger.log(`🔒 [DB-Config] Seeded encrypted credentials for gateway [${item.gatewayCode}] in PostgreSQL`);
+      }
     }
   }
 }

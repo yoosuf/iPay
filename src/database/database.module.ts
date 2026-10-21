@@ -9,7 +9,12 @@ import { LedgerAccountEntity } from '../modules/ledger/entities/ledger-account.e
 import { LedgerEntryEntity } from '../modules/ledger/entities/ledger-entry.entity';
 import { SubscriptionEntity } from '../modules/subscriptions/entities/subscription.entity';
 import { DisputeEntity } from '../modules/disputes/entities/dispute.entity';
+import { GatewayConfigEntity } from './entities/gateway-config.entity';
+import { StoredPaymentMethodEntity } from './entities/stored-payment-method.entity';
+import { RefundTransactionEntity } from './entities/refund-transaction.entity';
 import { SeedService } from './seed.service';
+
+import { EncryptionService } from '../common/crypto/encryption.service';
 
 @Module({
   imports: [
@@ -27,6 +32,9 @@ import { SeedService } from './seed.service';
           MerchantAccountEntity,
           PaymentTransactionEntity,
           CascadeAttemptEntity,
+          GatewayConfigEntity,
+          StoredPaymentMethodEntity,
+          RefundTransactionEntity,
           LedgerAccountEntity,
           LedgerEntryEntity,
           SubscriptionEntity,
@@ -47,13 +55,16 @@ import { SeedService } from './seed.service';
       MerchantAccountEntity,
       PaymentTransactionEntity,
       CascadeAttemptEntity,
+      GatewayConfigEntity,
+      StoredPaymentMethodEntity,
+      RefundTransactionEntity,
       LedgerAccountEntity,
       LedgerEntryEntity,
       SubscriptionEntity,
       DisputeEntity,
     ]),
   ],
-  providers: [SeedService],
-  exports: [TypeOrmModule],
+  providers: [SeedService, EncryptionService],
+  exports: [TypeOrmModule, EncryptionService],
 })
 export class DatabaseModule {}

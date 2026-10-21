@@ -1,10 +1,8 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Injectable, Logger, Inject, NotFoundException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { DisputeEntity, DisputeStatus } from './entities/dispute.entity';
-import { DisputeOpenedEvent } from '../../common/events/domain-events';
-import { v4 as uuidv4 } from 'uuid';
+import { DISPUTE_REPOSITORY, DisputeRepositoryPort } from './domain/ports/dispute-repository.port';
+import { DisputeAggregate, DisputeSource } from './domain/aggregates/dispute.aggregate';
+import { Money } from '../payments/domain/value-objects/money.value-object';
 import { IsString, IsNotEmpty, IsNumber, IsOptional, IsIn, IsBoolean, Min } from 'class-validator';
 
 export class IngestDisputeDto {
@@ -43,66 +41,72 @@ export class DisputesService {
   private readonly logger = new Logger(DisputesService.name);
 
   constructor(
-    @InjectRepository(DisputeEntity)
-    private readonly disputeRepo: Repository<DisputeEntity>,
+    @Inject(DISPUTE_REPOSITORY)
+    private readonly disputeRepo: DisputeRepositoryPort,
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
   /**
-   * Ingests pre-chargeback alerts (Ethoca / Verifi) to deflect chargebacks before bank fees occur.
+   * Ingests pre-chargeback alerts (Ethoca / Verifi) or formal disputes (Visa VROL / Mastercard MCOM).
    */
-  async ingestDisputeAlert(dto: IngestDisputeDto): Promise<DisputeEntity> {
-    const disputeReference = `DSP-${Date.now()}-${uuidv4().slice(0, 6)}`;
-    const isPreAlert = dto.source === 'ETHOCA' || dto.source === 'VERIFI';
-
-    const dispute = this.disputeRepo.create({
+  async ingestDisputeAlert(dto: IngestDisputeDto): Promise<DisputeAggregate> {
+    const aggregate = DisputeAggregate.ingest({
       tenantId: dto.tenantId || '00000000-0000-0000-0000-000000000001',
-      disputeReference,
       transactionReference: dto.transactionReference,
-      amount: dto.amount,
-      currency: dto.currency,
+      amount: new Money(dto.amount, dto.currency),
       reasonCode: dto.reasonCode,
-      source: dto.source,
+      source: dto.source as DisputeSource,
       has3DSLiabilityShift: dto.has3DSLiabilityShift ?? false,
-      status: isPreAlert ? DisputeStatus.PRE_ALERT_RECEIVED : DisputeStatus.CHARGEBACK_OPEN,
     });
 
-    const saved = await this.disputeRepo.save(dispute);
-    this.logger.warn(`🛡️ [Dispute Ingested] Ref: ${disputeReference}, Tx: ${dto.transactionReference}, Source: ${dto.source}`);
+    const saved = await this.disputeRepo.save(aggregate);
 
-    // Emit domain event for notifications / auto-deflection
-    this.eventEmitter.emit(
-      DisputeOpenedEvent.EVENT_NAME,
-      new DisputeOpenedEvent(
-        saved.tenantId,
-        'MA_DEFAULT',
-        saved.transactionReference,
-        saved.disputeReference,
-        Number(saved.amount),
-        saved.currency,
-        saved.reasonCode,
-        isPreAlert ? 'ETHOCA_ALERT' : 'GATEWAY_CHARGEBACK',
-      ),
+    for (const event of aggregate.domainEvents) {
+      this.eventEmitter.emit((event as { occurredAt: Date }).constructor.name, event);
+    }
+
+    this.logger.warn(
+      `🛡️ [Dispute Ingested] Ref: ${saved.disputeReference}, Tx: ${dto.transactionReference}, Source: ${dto.source}`,
     );
 
     return saved;
   }
 
-  async submitEvidence(id: string, evidenceData: Record<string, unknown>): Promise<DisputeEntity> {
-    const dispute = await this.disputeRepo.findOne({ where: { id } });
+  /**
+   * Defuses an Ethoca / Verifi pre-alert via automated instant refund, preventing formal chargeback.
+   */
+  async defuseAlertWithRefund(disputeReference: string): Promise<DisputeAggregate> {
+    const dispute = await this.getDisputeByRef(disputeReference);
+    dispute.defuseWithRefund();
+    const saved = await this.disputeRepo.save(dispute);
+
+    for (const event of dispute.domainEvents) {
+      this.eventEmitter.emit((event as { occurredAt: Date }).constructor.name, event);
+    }
+
+    this.logger.log(`🛡️ [Dispute Defused] Pre-alert ${disputeReference} refunded. Chargeback avoided!`);
+    return saved;
+  }
+
+  async submitEvidence(id: string, evidenceData: Record<string, unknown>): Promise<DisputeAggregate> {
+    const dispute = await this.disputeRepo.findById(id);
     if (!dispute) {
       throw new NotFoundException(`Dispute '${id}' not found`);
     }
 
-    dispute.evidence = evidenceData;
-    dispute.status = DisputeStatus.REPRESENTMENT_SUBMITTED;
+    dispute.submitEvidence(evidenceData);
     const updated = await this.disputeRepo.save(dispute);
+
+    for (const event of dispute.domainEvents) {
+      this.eventEmitter.emit((event as { occurredAt: Date }).constructor.name, event);
+    }
+
     this.logger.log(`📄 [Dispute Evidence Submitted] Ref: ${dispute.disputeReference}`);
     return updated;
   }
 
-  async getDisputeByRef(disputeReference: string): Promise<DisputeEntity> {
-    const dispute = await this.disputeRepo.findOne({ where: { disputeReference } });
+  async getDisputeByRef(disputeReference: string): Promise<DisputeAggregate> {
+    const dispute = await this.disputeRepo.findByDisputeReference(disputeReference);
     if (!dispute) {
       throw new NotFoundException(`Dispute with reference '${disputeReference}' not found`);
     }

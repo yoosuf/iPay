@@ -68,3 +68,23 @@ External gateway webhooks arrive over the public internet and must be verified b
    - Timestamp verification ensures incoming webhooks older than 5 minutes are rejected.
 3. **Idempotent Ingestion:**
    - Webhook events are deduplicated by `(gateway_code, gateway_event_id)` before triggering downstream state changes.
+
+---
+
+## 5. Domain-Driven Design (DDD) & Security Invariants
+
+### A. Tenancy Domain Model (DIP)
+- **`MerchantAccountAggregate`**: Enforces canonical business types (`ECOM`, `SAAS`, `CREATOR`, `RETAIL_POS`, `MARKETPLACE`, `GLOBAL`) and activation lifecycles.
+- **`TENANCY_REPOSITORY` Port**: Isolates tenant validation from direct database queries, allowing in-memory mocking for isolated unit tests.
+
+### B. PCI-DSS SAQ-A Compliant Tokenization
+- **`StoredPaymentMethodAggregate`**: Encapsulates saved card tokens with strict invariants:
+  - Zero raw PAN storage: only `CardSummaryVO` masked representation (`**** **** **** 4242`).
+  - Strict customer-level default method synchronization (`clearDefaultsForCustomer`).
+  - Cryptographic revocation (`revoke`) preventing reused revoked tokens.
+  - Event dispatch: `PaymentMethodTokenizedDomainEvent`.
+
+### C. Database-Level AES-256-GCM Credential Vault
+- **`EncryptionService`**: Authenticated encryption with 12-byte initialization vectors (IV) and 16-byte authentication tags.
+- **`GatewayConfigService`**: Decrypts acquirer credentials on-demand with a 60-second in-memory TTL cache to eliminate database load and database-level secret leaks.
+

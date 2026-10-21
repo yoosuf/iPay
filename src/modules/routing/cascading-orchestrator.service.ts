@@ -1,7 +1,8 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional, Inject } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { v4 as uuidv4 } from 'uuid';
 import { SmartRoutingService } from './smart-routing.service';
 import { CircuitBreakerService } from './circuit-breaker.service';
 import { PaymentGatewayFactory } from '../gateways/factory/payment-gateway.factory';
@@ -19,6 +20,13 @@ import { PaymentTransactionEntity } from '../../database/entities/payment-transa
 import { CascadeAttemptEntity } from '../../database/entities/cascade-attempt.entity';
 import { PaymentCapturedEvent, PaymentDeclinedEvent } from '../../common/events/domain-events';
 import { assertValidTransition } from '../payments/domain/transaction-state-machine';
+import { GatewayConfigService } from '../gateways/services/gateway-config.service';
+import { PaymentTransactionAggregate } from '../payments/domain/aggregates/payment-transaction.aggregate';
+import { CardSummaryVO } from '../payments/domain/value-objects/card-summary.value-object';
+import {
+  IPaymentTransactionRepository,
+  PAYMENT_TRANSACTION_REPOSITORY,
+} from '../payments/domain/ports/payment-transaction-repository.port';
 
 export interface CascadeAuditRecord {
   attemptNumber: number;
@@ -59,6 +67,11 @@ export class CascadingOrchestratorService {
     private readonly gatewayFactory: PaymentGatewayFactory,
     private readonly circuitBreaker: CircuitBreakerService,
     @Optional()
+    private readonly gatewayConfigService?: GatewayConfigService,
+    @Optional()
+    @Inject(PAYMENT_TRANSACTION_REPOSITORY)
+    private readonly txRepository?: IPaymentTransactionRepository,
+    @Optional()
     @InjectRepository(PaymentTransactionEntity)
     private readonly txRepo?: Repository<PaymentTransactionEntity>,
     @Optional()
@@ -71,6 +84,25 @@ export class CascadingOrchestratorService {
   async executeCharge(request: GatewaySaleRequest): Promise<OrchestratedPaymentResponse> {
     const plan = this.smartRouting.resolveRoutingPlan(request);
     const chain = [plan.primaryGatewayCode, ...plan.fallbackChain];
+
+    // DDD Aggregate Root: Encapsulates business invariants, state transitions, and audit records
+    const txAggregate = PaymentTransactionAggregate.createInitiated({
+      id: uuidv4(),
+      tenantId: '00000000-0000-0000-0000-000000000001',
+      merchantAccountId: '00000000-0000-0000-0000-000000000002',
+      reference: request.transactionReference,
+      amount: request.amount,
+      currency: request.currency,
+      channel: request.channel,
+      initialGateway: plan.primaryGatewayCode,
+      idempotencyKey: request.idempotencyKey,
+      customerEmail: request.customerEmail,
+      customerReference: request.customerReference,
+      metadata: {
+        routingPlan: plan.ruleMatched,
+        ...request.metadata,
+      },
+    });
 
     const auditLog: CascadeAuditRecord[] = [];
     let lastResult: GatewayPaymentResult | null = null;
@@ -85,10 +117,36 @@ export class CascadingOrchestratorService {
 
       try {
         const adapter = this.gatewayFactory.getAdapter(currentGateway);
-        const result = await adapter.sale(request);
+
+        // Fetch decrypted credentials from PostgreSQL at DB level
+        let requestWithCreds = request;
+        if (request.merchantAccountCode && this.gatewayConfigService) {
+          const dbCredentials = await this.gatewayConfigService.getDecryptedCredentials(
+            request.merchantAccountCode,
+            currentGateway,
+          );
+          if (dbCredentials) {
+            requestWithCreds = {
+              ...request,
+              credentials: { ...dbCredentials, ...request.credentials },
+            };
+          }
+        }
+
+        const result = await adapter.sale(requestWithCreds);
         const latencyMs = Date.now() - startTime;
 
         this.circuitBreaker.recordResult(currentGateway, result.success);
+
+        // Record attempt in Aggregate Root
+        txAggregate.recordCascadeAttempt({
+          attemptNumber,
+          gatewayCode: currentGateway,
+          status: result.status,
+          rawResponseCode: result.rawResponseCode,
+          normalizedErrorCode: result.normalizedErrorCode,
+          latencyMs,
+        });
 
         auditLog.push({
           attemptNumber,
@@ -145,8 +203,55 @@ export class CascadingOrchestratorService {
     // Validate that initial state transition is legal according to FSM rules
     assertValidTransition('INITIATED', finalStatus);
 
-    // Persist to PostgreSQL if database repository is available
-    if (this.txRepo) {
+    // Resolve CardSummaryVO if card details are present
+    let cardSummaryVO: CardSummaryVO | undefined;
+    if (lastResult?.cardDetails?.last4) {
+      try {
+        cardSummaryVO = new CardSummaryVO({
+          brand: lastResult.cardDetails.brand,
+          last4: lastResult.cardDetails.last4,
+          expMonth: lastResult.cardDetails.expMonth,
+          expYear: lastResult.cardDetails.expYear,
+          isDigitalWallet: lastResult.cardDetails.isDigitalWallet,
+          walletType: lastResult.cardDetails.walletType,
+        });
+      } catch {
+        // Safe fallback
+      }
+    }
+
+    // Execute state transition on Aggregate Root
+    if (isSuccess) {
+      txAggregate.capture({
+        gatewayCode: finalGateway,
+        gatewayTransactionId: lastResult?.gatewayTransactionId || `gw_${Date.now()}`,
+        authorizationCode: (lastResult as any)?.authorizationCode,
+        cardSummary: cardSummaryVO,
+        metadata: {
+          routingPlan: plan.ruleMatched,
+          wasCascaded,
+        },
+      });
+    } else {
+      txAggregate.decline({
+        gatewayCode: finalGateway,
+        errorCode: lastResult?.normalizedErrorCode || NormalizedErrorCode.GATEWAY_UNAVAILABLE,
+        errorMessage: lastResult?.rawResponseMessage || 'Payment declined',
+        isCascadable: lastResult?.isCascadable ?? false,
+      });
+    }
+
+    // Persist to database via IPaymentTransactionRepository port (DIP) or direct TypeORM repository
+    if (this.txRepository) {
+      try {
+        await this.txRepository.save(txAggregate);
+        this.logger.log(
+          `💾 [DDD Aggregate Persistence] Transaction & ${auditLog.length} cascade attempts recorded via IPaymentTransactionRepository: ref=${request.transactionReference}`,
+        );
+      } catch (repoErr) {
+        this.logger.error(`Domain repository persistence failed: ${(repoErr as Error).message}`);
+      }
+    } else if (this.txRepo) {
       try {
         const txRecord = this.txRepo.create({
           tenantId: '00000000-0000-0000-0000-000000000001',

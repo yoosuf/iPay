@@ -23,7 +23,8 @@ export type PaymentChannel =
   | 'TOKEN_PAY' 
   | 'QR' 
   | 'APM_INSTANT' 
-  | 'CRYPTO';
+  | 'CRYPTO'
+  | 'DIGITAL_WALLET';
 
 export type PaymentStatus = 
   | 'INITIATED' 
@@ -67,11 +68,27 @@ export interface CardDetailsInput {
   encryptedToken?: string;
 }
 
+export type DigitalWalletType = 'APPLE_PAY' | 'GOOGLE_PAY';
+
+export interface DigitalWalletInput {
+  walletType: DigitalWalletType;
+  token?: string; // Token from PSP or wallet sheet (e.g. pm_xxx, tok_xxx)
+  paymentData?: Record<string, unknown> | string; // Encrypted PKPaymentToken or Google Pay token JSON
+  cryptogram?: string; // 3D Secure / Online Payment Cryptogram (CAVV/AAV)
+  eci?: string; // Electronic Commerce Indicator (e.g. '05', '07')
+  dpanLast4?: string; // Device PAN last 4 digits
+  network?: CardBrand | string; // VISA, MASTERCARD, AMEX
+  cardholderName?: string;
+  billingContact?: Record<string, string>;
+  shippingContact?: Record<string, string>;
+}
+
 export interface GatewaySaleRequest extends GatewayBaseRequest {
   merchantAccountCode?: string;
   channel: PaymentChannel;
   paymentToken?: string;
   cardDetails?: CardDetailsInput;
+  digitalWallet?: DigitalWalletInput;
   terminalSerialNumber?: string;
   customerEmail?: string;
   customerReference?: string;
@@ -119,6 +136,8 @@ export interface CardSummary {
   last4: string;
   expMonth?: string;
   expYear?: string;
+  isDigitalWallet?: boolean;
+  walletType?: DigitalWalletType;
 }
 
 export interface DepositDetails {

@@ -161,6 +161,30 @@ Resend the exact command above with the identical `Idempotency-Key`.
 
 ## 5. Observability, Metrics & Alert Thresholds
 
+### Prometheus Metrics Exposition (`GET /metrics`)
+The microservice exposes production metrics in standard Prometheus exposition format (`Content-Type: text/plain; version=0.0.4; charset=utf-8`):
+
+```text
+# Transactions Counter
+hs_payment_transactions_total{status="CAPTURED",currency="USD",gateway="STRIPE"} 1420
+hs_payment_transactions_total{status="DECLINED",currency="USD",gateway="CHECKOUT"} 34
+
+# Total Volume (Gross Revenue)
+hs_payment_volume_total{currency="USD",gateway="STRIPE"} 142000.50
+
+# Cascading Fallback Attempts
+hs_cascade_attempts_total{rule="RULE_EUROPE_DOMESTIC",final_gateway="CHECKOUT",attempts="2"} 18
+
+# Decline Categorization
+hs_declines_total{gateway="CHECKOUT",error_code="do_not_honor",decline_type="SOFT"} 12
+
+# Refund Volume
+hs_refunds_total{currency="USD",status="COMPLETED"} 3200.00
+
+# Subscriptions Gauge
+hs_active_subscriptions 412
+```
+
 ### Key Golden Signals & Alerts
 
 | Metric Name | Threshold | Severity | Recommended Action |

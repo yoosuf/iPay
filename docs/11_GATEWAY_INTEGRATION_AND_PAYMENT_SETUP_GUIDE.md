@@ -247,28 +247,67 @@ INSERT INTO merchant_accounts (
 
 ---
 
-### Step 2: Configure Gateway Credentials
+### Step 2: Configure Gateway & Wallet Credentials (DB Level with AES-256-GCM)
 
-Add credentials to your `.env` file or Kubernetes Secret:
+All provider API keys, merchant IDs, Apple Pay certificates, and Google Pay credentials are encrypted at rest in PostgreSQL (`gateway_configs` table) using AES-256-GCM authenticated encryption. This eliminates storing sensitive merchant secrets in static `.env` files.
 
+#### Provisioning via API (`POST /api/v1/gateways/configs`)
+
+```bash
+# 1. Configure Checkout.com Acquirer
+curl -X POST http://localhost:3000/api/v1/gateways/configs \
+  -H "Content-Type: application/json" \
+  -d '{
+    "merchantAccountCode": "MA_GLOBAL_01",
+    "gatewayCode": "CHECKOUT",
+    "credentials": {
+      "apiKey": "sk_test_checkout_key",
+      "merchantId": "checkout_mid_01"
+    },
+    "publicConfig": {
+      "supportedCurrencies": ["USD", "EUR", "GBP"]
+    },
+    "environment": "SANDBOX"
+  }'
+
+# 2. Configure Apple Pay Digital Wallet
+curl -X POST http://localhost:3000/api/v1/gateways/configs \
+  -H "Content-Type: application/json" \
+  -d '{
+    "merchantAccountCode": "MA_GLOBAL_01",
+    "gatewayCode": "APPLE_PAY",
+    "credentials": {
+      "cert": "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----",
+      "key": "-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
+    },
+    "publicConfig": {
+      "merchantIdentifier": "merchant.com.hs.payments",
+      "displayName": "HS Payment Services",
+      "supportedNetworks": ["visa", "masterCard", "amex"],
+      "merchantCapabilities": ["supports3DS"]
+    }
+  }'
+
+# 3. Configure Google Pay Digital Wallet
+curl -X POST http://localhost:3000/api/v1/gateways/configs \
+  -H "Content-Type: application/json" \
+  -d '{
+    "merchantAccountCode": "MA_GLOBAL_01",
+    "gatewayCode": "GOOGLE_PAY",
+    "credentials": {},
+    "publicConfig": {
+      "merchantId": "12345678901234567890",
+      "merchantName": "HS Payment Services",
+      "publishableKey": "pk_test_sample",
+      "environment": "TEST"
+    }
+  }'
+```
+
+The master key in `.env` or Kubernetes secret is strictly limited to the encryption key:
 ```ini
-# Stripe Credentials
-STRIPE_API_KEY=sk_test_...
-STRIPE_WEBHOOK_SECRET=whsec_...
-
-# Checkout.com Credentials
-CHECKOUT_SECRET_KEY=sk_sbox_...
-CHECKOUT_PUBLIC_KEY=pk_sbox_...
-
-# CCBill (High-Risk Media / Creator Acquirer)
-CCBILL_CLIENT_ACCOUNT=950000
-CCBILL_SUB_ACCOUNT=0001
-CCBILL_DATA_LINK_USER=datalink_user
-CCBILL_DATA_LINK_PASS=datalink_pass
-
-# Crypto Rail (TRC20 / Polygon Web3 Gateway)
-CRYPTO_USDT_DEPOSIT_WALLET=TXYZ1234567890abcdef
-CRYPTO_WEBHOOK_SECRET=crypto_secret_hmac
+# Only the encryption master key remains in env:
+ENCRYPTION_MASTER_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 ```
 
 ---
@@ -403,4 +442,148 @@ FROM payment_transactions pt
 LEFT JOIN cascade_attempts ca ON ca.payment_transaction_id = pt.id
 ORDER BY pt.created_at DESC LIMIT 5;
 "
+```
+
+---
+
+## Part 5: Apple Pay & Google Pay Digital Wallets Setup & Testing Runbook
+
+### 1. Apple Pay Onboarding & Merchant Validation
+1. **Apple Developer Account Configuration:**
+   - Navigate to **Certificates, Identifiers & Profiles** -> **Merchant IDs**.
+   - Create a Merchant Identifier: `merchant.com.hs.payments`.
+2. **Domain Association & Verification:**
+   - Add your production checkout domain (e.g., `checkout.yourplatform.com`).
+   - Download the domain verification file and host it at:
+     `https://checkout.yourplatform.com/.well-known/apple-developer-merchantid-domain-association`.
+3. **Merchant Identity Certificate (mTLS):**
+   - Create an Apple Pay Payment Processing Certificate and Merchant Identity Certificate (.cer).
+   - Convert to PEM format and provide as environment variables:
+     ```ini
+     APPLE_PAY_MERCHANT_ID=merchant.com.hs.payments
+     APPLE_PAY_MERCHANT_CERT="-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----"
+     APPLE_PAY_MERCHANT_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
+     ```
+   *(Note: In local and development mode, the platform automatically produces valid sandbox sessions so frontend teams can test without waiting for certificates!)*
+4. **Web Frontend Flow:**
+   ```javascript
+   const session = new ApplePaySession(3, {
+     countryCode: 'US',
+     currencyCode: 'USD',
+     supportedNetworks: ['visa', 'masterCard', 'amex'],
+     merchantCapabilities: ['supports3DS'],
+     total: { label: 'HS Payment Services', amount: '49.99' }
+   });
+
+   session.onvalidatemerchant = async (event) => {
+     const res = await fetch('/api/v1/payments/wallets/apple-pay/validate-merchant', {
+       method: 'POST',
+       headers: { 'Content-Type': 'application/json' },
+       body: JSON.stringify({ validationUrl: event.validationURL, displayName: 'HS Payments' })
+     });
+     const { data: merchantSession } = await res.json();
+     session.completeMerchantValidation(merchantSession);
+   };
+
+   session.onpaymentauthorized = async (event) => {
+     const res = await fetch('/api/v1/payments/wallets/charge', {
+       method: 'POST',
+       headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+       body: JSON.stringify({
+         merchantAccountCode: 'MA_GLOBAL_01',
+         transactionReference: 'TX-APPLE-' + Date.now(),
+         amount: 49.99,
+         currency: 'USD',
+         wallet: {
+           walletType: 'APPLE_PAY',
+           token: JSON.stringify(event.payment.token),
+           dpanLast4: event.payment.token.paymentMethod.displayName.slice(-4),
+           network: event.payment.token.paymentMethod.network.toUpperCase()
+         }
+       })
+     });
+     const result = await res.json();
+     session.completePayment(result.success ? ApplePaySession.STATUS_SUCCESS : ApplePaySession.STATUS_FAILURE);
+   };
+   ```
+
+### 2. Google Pay Onboarding & PaymentsClient Integration
+1. **Google Pay Business Console:**
+   - Register your business at the Google Pay Business Console.
+   - Obtain your Gateway Merchant ID or Direct Merchant ID.
+2. **Environment Variables:**
+   ```ini
+   GOOGLE_PAY_MERCHANT_ID=12345678901234567890
+   MERCHANT_DISPLAY_NAME="HS Payment Services"
+   ```
+3. **Fetch SDK Configuration & Initialize:**
+   ```javascript
+   // 1. Fetch dynamic config
+   const { data: gpayConfig } = await (await fetch('/api/v1/payments/wallets/google-pay/config')).json();
+
+   // 2. Initialize Google PaymentsClient
+   const paymentsClient = new google.payments.api.PaymentsClient({ environment: gpayConfig.environment });
+   const isReady = await paymentsClient.isReadyToPay({
+     apiVersion: gpayConfig.apiVersion,
+     apiVersionMinor: gpayConfig.apiVersionMinor,
+     allowedPaymentMethods: gpayConfig.allowedPaymentMethods
+   });
+
+   // 3. Process payment token via Universal Wallet Charge
+   const paymentData = await paymentsClient.loadPaymentData(paymentDataRequest);
+   const chargeRes = await fetch('/api/v1/payments/wallets/charge', {
+     method: 'POST',
+     headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+     body: JSON.stringify({
+       merchantAccountCode: 'MA_GLOBAL_01',
+       transactionReference: 'TX-GPAY-' + Date.now(),
+       amount: 49.99,
+       currency: 'USD',
+       wallet: {
+         walletType: 'GOOGLE_PAY',
+         token: paymentData.paymentMethodData.tokenizationData.token,
+         dpanLast4: paymentData.paymentMethodData.description.slice(-4),
+         network: paymentData.paymentMethodData.info.cardNetwork
+       }
+     })
+   });
+   ```
+
+### 3. Testing Digital Wallet Payments with cURL
+```bash
+# Charge an Apple Pay Token
+curl -X POST http://localhost:3000/api/v1/payments/wallets/charge \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{
+    "merchantAccountCode": "MA_GLOBAL_01",
+    "transactionReference": "TX-TEST-APPLEPAY-01",
+    "amount": 75.00,
+    "currency": "USD",
+    "wallet": {
+      "walletType": "APPLE_PAY",
+      "token": "tok_apple_pay_mock_99182",
+      "dpanLast4": "1234",
+      "network": "VISA"
+    },
+    "customerEmail": "buyer@example.com"
+  }'
+
+# Charge a Google Pay Token
+curl -X POST http://localhost:3000/api/v1/payments/wallets/charge \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{
+    "merchantAccountCode": "MA_GLOBAL_01",
+    "transactionReference": "TX-TEST-GOOGLEPAY-01",
+    "amount": 55.50,
+    "currency": "USD",
+    "wallet": {
+      "walletType": "GOOGLE_PAY",
+      "token": "tok_google_pay_mock_33214",
+      "dpanLast4": "5678",
+      "network": "MASTERCARD"
+    },
+    "customerEmail": "buyer@example.com"
+  }'
 ```

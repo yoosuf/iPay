@@ -127,6 +127,30 @@ HS Payment Services incorporates **Smart Dunning**:
 | `POST` | `/api/v1/subscriptions` | Create a new subscription for a customer token |
 | `GET` | `/api/v1/subscriptions/:ref` | Retrieve subscription status, current period, and invoices |
 | `PATCH`| `/api/v1/subscriptions/:ref/upgrade` | Upgrade/downgrade subscription tier with automatic proration |
-| `POST` | `/api/v1/subscriptions/:ref/pause` | Temporarily pause subscription renewals |
-| `POST` | `/api/v1/subscriptions/:ref/resume` | Resume a paused subscription |
 | `POST` | `/api/v1/subscriptions/:ref/cancel` | Cancel subscription (immediate or at period end) |
+
+---
+
+## 6. Domain-Driven Design (DDD) Implementation
+
+```text
+src/modules/subscriptions/
+├── domain/
+│   ├── aggregates/
+│   │   └── subscription.aggregate.ts           # SubscriptionAggregate (FSM, renewal, dunning invariants)
+│   ├── value-objects/
+│   │   └── billing-cycle.value-object.ts       # BillingCycle (Interval calculation)
+│   ├── strategies/
+│   │   ├── dunning-strategy.interface.ts       # IDunningStrategy (OCP contract)
+│   │   └── exponential-backoff-dunning.strategy.ts # Exponential backoff schedule (24h, 48h, 72h, 120h)
+│   ├── events/
+│   │   └── subscription-domain-events.ts       # Created, Renewed, PastDue, Unpaid, Canceled
+│   └── ports/
+│       └── subscription-repository.port.ts     # SUBSCRIPTION_REPOSITORY (DIP)
+├── infrastructure/
+│   └── typeorm-subscription.repository.ts      # TypeORM persistence adapter
+├── controllers/
+│   └── subscriptions.controller.ts             # REST API endpoints
+└── subscriptions.service.ts                    # Application orchestrator
+```
+

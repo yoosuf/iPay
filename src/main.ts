@@ -1,14 +1,19 @@
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe, Logger } from '@nestjs/common';
+import { ValidationPipe } from '@nestjs/common';
+import { Logger } from 'nestjs-pino';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { GlobalHttpExceptionFilter } from './common/filters/http-exception.filter';
 
 async function bootstrap() {
-  const logger = new Logger('Bootstrap');
   const app = await NestFactory.create(AppModule, {
     rawBody: true, // Enables raw buffer on req.rawBody for cryptographic HMAC webhook verification
+    bufferLogs: true,
   });
+
+  // Use Pino logger with PCI-DSS sensitive data redaction
+  const logger = app.get(Logger);
+  app.useLogger(logger);
 
   // Enable graceful shutdown for Kubernetes SIGTERM / SIGINT
   app.enableShutdownHooks();

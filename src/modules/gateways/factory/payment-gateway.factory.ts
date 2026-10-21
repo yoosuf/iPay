@@ -14,6 +14,7 @@ import {
   CryptoGatewayAdapter,
   DynamicConfigurableGatewayAdapter,
 } from '../adapters/global/global-adapters';
+import { TillGatewayAdapter } from '../adapters/till/till-gateway.adapter';
 
 @Injectable()
 export class PaymentGatewayFactory {
@@ -29,6 +30,7 @@ export class PaymentGatewayFactory {
     ccbillAdapter: CCBillGatewayAdapter,
     pixAdapter: PixGatewayAdapter,
     cryptoAdapter: CryptoGatewayAdapter,
+    tillAdapter?: TillGatewayAdapter,
   ) {
     this.registerAdapter(mockAdapter);
     this.registerAdapter(stripeAdapter);
@@ -38,6 +40,9 @@ export class PaymentGatewayFactory {
     this.registerAdapter(ccbillAdapter);
     this.registerAdapter(pixAdapter);
     this.registerAdapter(cryptoAdapter);
+    if (tillAdapter) {
+      this.registerAdapter(tillAdapter);
+    }
   }
 
   /**

@@ -8,6 +8,16 @@ import { GatewaysModule } from '../gateways/gateways.module';
 import { PaymentTransactionEntity } from '../../database/entities/payment-transaction.entity';
 import { CascadeAttemptEntity } from '../../database/entities/cascade-attempt.entity';
 
+import {
+  ExplicitProviderStrategy,
+  DigitalWalletStrategy,
+  CryptoDirectStrategy,
+  PixInstantStrategy,
+  CreatorPlatformStrategy,
+  RegionalDomesticStrategy,
+  GlobalDefaultStrategy,
+} from './strategies/routing-strategies';
+
 @Module({
   imports: [
     GatewaysModule,
@@ -16,6 +26,13 @@ import { CascadeAttemptEntity } from '../../database/entities/cascade-attempt.en
   providers: [
     BinLookupService,
     CircuitBreakerService,
+    ExplicitProviderStrategy,
+    DigitalWalletStrategy,
+    CryptoDirectStrategy,
+    PixInstantStrategy,
+    CreatorPlatformStrategy,
+    RegionalDomesticStrategy,
+    GlobalDefaultStrategy,
     SmartRoutingService,
     CascadingOrchestratorService,
   ],

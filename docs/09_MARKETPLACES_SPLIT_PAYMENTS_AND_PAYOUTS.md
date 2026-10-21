@@ -137,6 +137,29 @@ erDiagram
 | Method | Path | Description |
 |---|---|---|
 | `GET`  | `/api/v1/payouts/wallets/:accountId` | Retrieve wallet balances (available, pending, reserved) |
-| `POST` | `/api/v1/payouts/disburse` | Trigger an automated or manual payout across any rail |
-| `GET`  | `/api/v1/payouts/:payoutReference` | Check status and blockchain/bank tracking receipt |
 | `POST` | `/api/v1/payouts/recipients/kyc` | Verify vendor/creator payout banking or crypto details |
+
+---
+
+## 7. Domain-Driven Design (DDD) & Double-Entry Accounting Architecture
+
+```text
+src/modules/ledger/
+├── domain/
+│   ├── aggregates/
+│   │   └── journal-entry.aggregate.ts          # JournalEntryAggregate (Strict Invariant: sum(Debits) == sum(Credits))
+│   ├── value-objects/
+│   │   └── posting-line.value-object.ts        # PostingLine (AccountCode, Direction, Money, Narration)
+│   ├── events/
+│   │   └── ledger-domain-events.ts             # JournalEntryCreatedDomainEvent, PayoutDisbursedDomainEvent
+│   └── ports/
+│       └── ledger-repository.port.ts           # LEDGER_REPOSITORY (DIP)
+├── infrastructure/
+│   └── typeorm-ledger.repository.ts            # TypeORM persistence adapter (SELECT FOR UPDATE row-locking)
+├── controllers/
+│   └── ledger.controller.ts                    # REST API endpoints (/accounts/:accountCode/balance, /payouts)
+├── listeners/
+│   └── payment-ledger.listener.ts              # Asynchronous event listener on PaymentCapturedEvent
+└── ledger.service.ts                           # Multi-party split and payout orchestrator
+```
+

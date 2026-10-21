@@ -126,6 +126,26 @@ erDiagram
 |---|---|---|
 | `GET`  | `/api/v1/disputes` | List all open disputes across all acquirers with filtering |
 | `GET`  | `/api/v1/disputes/:disputeRef` | Retrieve dispute details, cardholder claim, and deadline |
-| `POST` | `/api/v1/disputes/:disputeRef/accept` | Accept dispute and forfeit funds (avoids further fines) |
 | `POST` | `/api/v1/disputes/:disputeRef/evidence` | Submit automated evidence pack for representment |
 | `GET`  | `/api/v1/disputes/metrics/ratio` | Monitor live chargeback ratio vs. Visa/Mastercard 0.9% threshold |
+
+---
+
+## 7. Domain-Driven Design (DDD) Implementation
+
+```text
+src/modules/disputes/
+├── domain/
+│   ├── aggregates/
+│   │   └── dispute.aggregate.ts                # DisputeAggregate (Pre-alert deflection, 3DS liability shift evidence)
+│   ├── events/
+│   │   └── dispute-domain-events.ts            # DisputeIngested, DisputeDefused, EvidenceSubmitted, Resolved
+│   └── ports/
+│       └── dispute-repository.port.ts          # DISPUTE_REPOSITORY (DIP)
+├── infrastructure/
+│   └── typeorm-dispute.repository.ts           # TypeORM persistence adapter
+├── controllers/
+│   └── disputes.controller.ts                  # REST API endpoints (/alerts, /evidence, /:ref)
+└── disputes.service.ts                         # Ingestion, deflection, and representment orchestrator
+```
+

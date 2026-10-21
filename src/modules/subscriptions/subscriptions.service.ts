@@ -1,9 +1,9 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Injectable, Logger, Inject, NotFoundException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { SubscriptionEntity, SubscriptionStatus } from './entities/subscription.entity';
-import { SubscriptionBilledEvent } from '../../common/events/domain-events';
+import { SUBSCRIPTION_REPOSITORY, SubscriptionRepositoryPort } from './domain/ports/subscription-repository.port';
+import { SubscriptionAggregate } from './domain/aggregates/subscription.aggregate';
+import { Money } from '../payments/domain/value-objects/money.value-object';
+import { ExponentialBackoffDunningStrategy } from './domain/strategies/exponential-backoff-dunning.strategy';
 import { IsString, IsNotEmpty, IsNumber, IsOptional, IsIn, Min } from 'class-validator';
 
 export class CreateSubscriptionDto {
@@ -44,38 +44,39 @@ export class CreateSubscriptionDto {
 @Injectable()
 export class SubscriptionsService {
   private readonly logger = new Logger(SubscriptionsService.name);
+  private readonly dunningStrategy = new ExponentialBackoffDunningStrategy();
 
   constructor(
-    @InjectRepository(SubscriptionEntity)
-    private readonly subRepo: Repository<SubscriptionEntity>,
+    @Inject(SUBSCRIPTION_REPOSITORY)
+    private readonly subRepo: SubscriptionRepositoryPort,
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
-  async createSubscription(dto: CreateSubscriptionDto): Promise<SubscriptionEntity> {
-    const nextBilling = new Date();
-    nextBilling.setMonth(nextBilling.getMonth() + 1); // 1 month ahead by default
-
-    const sub = this.subRepo.create({
+  async createSubscription(dto: CreateSubscriptionDto): Promise<SubscriptionAggregate> {
+    const aggregate = SubscriptionAggregate.create({
       tenantId: dto.tenantId || '00000000-0000-0000-0000-000000000001',
       merchantAccountCode: dto.merchantAccountCode,
       customerReference: dto.customerReference,
       planCode: dto.planCode,
-      amount: dto.amount,
-      currency: dto.currency,
-      billingInterval: dto.billingInterval || 'MONTHLY',
-      status: SubscriptionStatus.ACTIVE,
+      amount: new Money(dto.amount, dto.currency),
+      interval: dto.billingInterval || 'MONTHLY',
       storedPaymentMethodToken: dto.storedPaymentMethodToken,
-      dunningAttempts: 0,
-      nextBillingAt: nextBilling,
     });
 
-    const saved = await this.subRepo.save(sub);
-    this.logger.log(`📅 [Subscription Created] ID: ${saved.id}, Plan: ${saved.planCode}, Next Billing: ${saved.nextBillingAt}`);
+    const saved = await this.subRepo.save(aggregate);
+
+    for (const event of aggregate.domainEvents) {
+      this.eventEmitter.emit((event as { occurredAt: Date }).constructor.name, event);
+    }
+
+    this.logger.log(
+      `📅 [Subscription Created] ID: ${saved.id}, Plan: ${saved.planCode}, Next Billing: ${saved.nextBillingAt}`,
+    );
     return saved;
   }
 
-  async getSubscription(id: string): Promise<SubscriptionEntity> {
-    const sub = await this.subRepo.findOne({ where: { id } });
+  async getSubscription(id: string): Promise<SubscriptionAggregate> {
+    const sub = await this.subRepo.findById(id);
     if (!sub) {
       throw new NotFoundException(`Subscription '${id}' not found`);
     }
@@ -85,34 +86,43 @@ export class SubscriptionsService {
   async triggerBillingCycle(id: string): Promise<{ success: boolean; status: string }> {
     const sub = await this.getSubscription(id);
 
-    // Emit domain event for billing
-    this.eventEmitter.emit(
-      SubscriptionBilledEvent.EVENT_NAME,
-      new SubscriptionBilledEvent(
-        sub.tenantId,
-        sub.id,
-        sub.planCode,
-        Number(sub.amount),
-        sub.currency,
-        'SUCCESS',
-      ),
-    );
-
-    // Advance billing cycle
-    const next = new Date();
-    next.setMonth(next.getMonth() + 1);
-    sub.nextBillingAt = next;
-    sub.status = SubscriptionStatus.ACTIVE;
-    sub.dunningAttempts = 0;
+    sub.recordBillingSuccess();
     await this.subRepo.save(sub);
 
+    for (const event of sub.domainEvents) {
+      this.eventEmitter.emit((event as { occurredAt: Date }).constructor.name, event);
+    }
+
     this.logger.log(`🔄 [Subscription Renewed] ID: ${sub.id}, Next Cycle: ${sub.nextBillingAt}`);
-    return { success: true, status: 'RENEWED' };
+    return { success: true, status: sub.status };
   }
 
-  async cancelSubscription(id: string): Promise<SubscriptionEntity> {
+  async handleFailedBilling(id: string): Promise<{ status: string; nextRetryAt?: Date }> {
     const sub = await this.getSubscription(id);
-    sub.status = SubscriptionStatus.CANCELED;
-    return this.subRepo.save(sub);
+
+    sub.recordBillingFailure(this.dunningStrategy);
+    await this.subRepo.save(sub);
+
+    for (const event of sub.domainEvents) {
+      this.eventEmitter.emit((event as { occurredAt: Date }).constructor.name, event);
+    }
+
+    this.logger.warn(
+      `⚠️ [Subscription Dunning] ID: ${sub.id}, Attempts: ${sub.dunningAttempts}, Status: ${sub.status}, Next Retry: ${sub.nextBillingAt}`,
+    );
+    return { status: sub.status, nextRetryAt: sub.nextBillingAt };
+  }
+
+  async cancelSubscription(id: string): Promise<SubscriptionAggregate> {
+    const sub = await this.getSubscription(id);
+    sub.cancel('User voluntary cancellation');
+    const saved = await this.subRepo.save(sub);
+
+    for (const event of sub.domainEvents) {
+      this.eventEmitter.emit((event as { occurredAt: Date }).constructor.name, event);
+    }
+
+    this.logger.log(`🛑 [Subscription Canceled] ID: ${saved.id}`);
+    return saved;
   }
 }

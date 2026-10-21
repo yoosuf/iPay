@@ -1,11 +1,52 @@
-import { Controller, Post, Body, Headers, HttpCode, HttpStatus, UnauthorizedException } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiHeader } from '@nestjs/swagger';
+import {
+  Controller,
+  Post,
+  Body,
+  Headers,
+  Param,
+  Req,
+  HttpCode,
+  HttpStatus,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiHeader, ApiParam } from '@nestjs/swagger';
+import { Request } from 'express';
 import { WebhooksService } from '../webhooks.service';
 
 @ApiTags('Inbound & Outbound Webhooks')
 @Controller('api/v1/webhooks')
 export class WebhooksController {
   constructor(private readonly webhooksService: WebhooksService) {}
+
+  @Post(':gatewayCode')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Receive Inbound Payment Gateway Webhook',
+    description:
+      'Ingests asynchronous events from external acquirers (Stripe, Till, Checkout, Nuvei, CCBill, Pix). Performs raw HMAC signature validation, deduplication, and transaction state synchronization.',
+  })
+  @ApiParam({ name: 'gatewayCode', example: 'STRIPE', description: 'Acquirer gateway code' })
+  @ApiResponse({ status: 200, description: 'Webhook event received and acknowledged' })
+  @ApiResponse({ status: 401, description: 'Invalid HMAC signature or timestamp drift' })
+  async handleGatewayWebhook(
+    @Param('gatewayCode') gatewayCode: string,
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Body() body: Record<string, any>,
+    @Req() req: Request & { rawBody?: Buffer },
+  ) {
+    const rawPayload = req.rawBody || JSON.stringify(body);
+    const result = await this.webhooksService.processInboundWebhook(
+      gatewayCode,
+      headers,
+      body,
+      rawPayload,
+    );
+
+    return {
+      success: true,
+      data: result,
+    };
+  }
 
   @Post('inbound/test-verify')
   @HttpCode(HttpStatus.OK)

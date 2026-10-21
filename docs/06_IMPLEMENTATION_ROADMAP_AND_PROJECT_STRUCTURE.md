@@ -76,7 +76,15 @@ gantt
     End-to-End Stress & Chaos Tests             :p5_3, after p5_2, 4d
 ```
 
-### Phase Details
+### Phase Status & Execution Progress
+
+| Phase | Description | Status | Key Deliverables Completed |
+| :--- | :--- | :--- | :--- |
+| **Phase 1: Foundation** | Scaffold, Docker, DB, Ports & Mock Adapter | ✅ **Completed** | NestJS scaffold, Postgres 16 migrations, Redis Redlock, Mock adapter |
+| **Phase 2: Core Processing & Routing** | Smart Routing, Cascading, Charges, Terminals | ✅ **Completed** | Strategy-pattern smart routing, Till Cloud POS adapter (`/terminals`), DDD `PaymentTransactionAggregate`, `Money` VO, `TypeOrmPaymentTransactionRepository` |
+| **Phase 3: Web, APMs & Wallets** | Hosted Checkout, Digital Wallets, Webhooks | ✅ **Completed** | Apple Pay & Google Pay engine (`/apple-pay`, `/google-pay`), Hosted Checkout Sessions (`POST/GET/expire /checkout/sessions`), DB-level AES-256-GCM credentials (`gateway_configs`), Inbound HMAC webhook verification (`/webhooks/:gatewayCode`), Outbound Webhook Dispatcher with HMAC `X-OpusPay-Signature` & Dead-Letter Queue |
+| **Phase 4: Tokens, Refunds & Voids** | Tokenization, Over-refund guard, Voids | ✅ **Completed** | Customer tokenization (`StoredPaymentMethodEntity`, `POST/DELETE /tokens/*`), full & partial refunds (`RefundTransactionEntity`, `POST /refunds`), mathematical over-refund concurrency guard with Redis mutex, and void authorization (`POST /void`) |
+| **Phase 5: Hardening & Observability** | OpenAPI, Prometheus, Probes, Ledger, Subs, Disputes | ✅ **Completed** | Swagger UI (`/docs`), Prometheus exposition (`/metrics`), Terminus probes (`/health/live`, `/health/ready`), Double-Entry Ledger Aggregate & Payouts, Subscriptions Aggregate & Exponential Backoff Dunning, Disputes Aggregate & Ethoca pre-alert deflection, Pino sensitive log redaction (PCI-DSS), GitHub Actions CI/CD pipeline, and 158 passing tests across 37 test suites |
 
 #### Phase 1: Project Foundation & Clean Architecture
 - Scaffold NestJS with TypeScript strict mode.
@@ -85,19 +93,40 @@ gantt
 
 #### Phase 2: Multi-Tenancy, Smart Routing & Core Processing
 - Implement `ApiKeyGuard` and request-scoped `AsyncLocalStorage` tenant context.
-- Implement Smart Routing Engine with BIN analysis and real-time cascading.
+- Implement Smart Routing Engine with Strategy Pattern (`IRoutingRuleStrategy`), BIN analysis, circuit breakers, and real-time cascading.
 - Build Redis-backed distributed lock `IdempotencyInterceptor`.
-- Implement `POST /api/v1/payments/charges` and `POST /api/v1/payments/terminals/sale`.
+- Implement `POST /api/v1/payments/charges` and `POST /api/v1/payments/terminals/sale` with `TillGatewayAdapter`.
+- Enforce Domain-Driven Design (DDD): `PaymentTransactionAggregate`, `Money` Value Object, `PaymentTransactionRepositoryPort` port, and `TypeormPaymentTransactionRepository`.
 
-#### Phase 3: Hosted Web Checkout, APMs & Webhooks
-- Implement `POST /api/v1/payments/checkout/sessions` for web/mobile payments.
-- Build HMAC-SHA256 signature verification for inbound PSP webhooks with raw body retention.
-- Implement asynchronous BullMQ worker to dispatch outbound callbacks to client applications with exponential backoff.
+#### Phase 3: Web, APMs & Wallets
+- Implement Digital Wallets Engine (`/apple-pay/validate-merchant`, `/apple-pay/config`, `/google-pay/config`, `/wallets/charge`).
+- Implement Hosted Checkout Sessions (`POST /checkout/sessions`, `GET /:sessionId`, `POST /:sessionId/expire`).
+- Implement DB-level AES-256-GCM encryption for gateway credentials (`gateway_configs` with 60s TTL cache).
+- Implement raw body HMAC webhook pipeline (`/webhooks/:gatewayCode`) with replay protection and deduplication.
 
-#### Phase 4: Tokenization, Refunds & Un-blockable Rails
-- Implement card tokenization endpoints (`register`, `tokens/sale`, `revoke`).
-- Implement full and partial refund state transitions with strict over-refund prevention.
-- Add instant local bank rails (Pix) and crypto stablecoin fallback rails (USDT).
+#### Phase 4: Tokens, Refunds & Voids
+- Customer payment method tokenization (`StoredPaymentMethodEntity`, `POST /tokens/register`, `POST /tokens/sale`).
+- Full & partial refunds (`RefundTransactionEntity`, `POST /refunds`) with mathematical over-refund concurrency guard.
+- Transaction void authorization (`POST /void`).
+
+#### Phase 5: Hardening, Observability & Advanced Domains
+- **Prometheus Telemetry (`MetricsModule`):** Exposes `GET /metrics` in Prometheus format with transaction counters, volume by currency/gateway, cascade attempt statistics, and decline code breakdowns.
+- **Health Probes (`HealthController`):** Dual Kubernetes probes (`GET /health/live`, `GET /health/ready`) checking DB connectivity, Redis latency, and memory allocations.
+- **Double-Entry General Ledger DDD (`LedgerModule`):** `JournalEntryAggregate` enforcing mathematical equality between Debits and Credits ($\sum \text{Debits} = \sum \text{Credits}$), `PostingLine` Value Object, and `LedgerRepositoryPort` (DIP).
+- **Subscriptions & Recurring Engine DDD (`SubscriptionsModule`):** `SubscriptionAggregate`, `BillingCycle` Value Object, and Strategy Pattern for `ExponentialBackoffDunningStrategy` with automated past-due state transitions.
+- **Disputes & Fraud Mitigation DDD (`DisputesModule`):** `DisputeAggregate` supporting instant pre-alert refund deflection (Ethoca/Verifi) and automatic EMV 3DS liability shift evidence compilation.
+
+#### Phase 3: Hosted Web Checkout, Digital Wallets & Webhooks
+- Implement Digital Wallets: Apple Pay merchant session validation, PKPaymentToken decoding, and Google Pay API v2 tokens.
+- Implement Hosted Checkout Sessions: `POST /api/v1/checkout/sessions`, `GET /:sessionId`, `POST /:sessionId/expire` with 30-min TTL.
+- Implement Database-level credential encryption: `gateway_configs` table with AES-256-GCM and 60-second in-memory decryption cache.
+- Implement Inbound PSP Webhook Pipeline: raw body HMAC signature verification (`stripe-signature` timestamp drift check, Till HMAC, Checkout HMAC), replay deduplication, and transaction status synchronization.
+
+#### Phase 4: Tokenization, Refunds & Voids
+- Implement customer payment method tokenization: `StoredPaymentMethodEntity`, `TokensService`, `TokensController` (`register`, `sale`, `customer/:ref`, `revoke`).
+- Implement full and partial refunds: `RefundTransactionEntity`, `RefundsService`, `RefundsController` (`POST /refunds`, `GET /refunds/:ref`).
+- Enforce strict mathematical over-refund prevention concurrency guard with Redis distributed lock.
+- Implement void authorization: `POST /api/v1/payments/void` for uncaptured authorizations.
 
 #### Phase 5: Hardening & Production Readiness
 - Complete `@nestjs/swagger` annotations for 100% interactive OpenAPI coverage.

@@ -33,17 +33,26 @@ export class StripeGatewayAdapter implements IPaymentGatewayAdapter {
       };
     }
 
+    const isWallet = Boolean(request.digitalWallet);
+    const walletType = request.digitalWallet?.walletType;
+    if (isWallet) {
+      this.logger.log(`[STRIPE] Processing Digital Wallet [${walletType}]: token=${request.digitalWallet?.token || 'DPAN_PAYLOAD'}`);
+    }
+
     return {
       success: true,
       status: 'CAPTURED',
       gatewayTransactionId: `pi_${Date.now()}_secret_${Math.floor(Math.random() * 100000)}`,
       gatewayAuthCode: `AUTH-STRIPE-${Math.floor(100000 + Math.random() * 900000)}`,
       rawResponseCode: 'succeeded',
-      rawResponseMessage: 'PaymentIntent succeeded',
+      rawResponseMessage: isWallet ? `${walletType} PaymentIntent succeeded` : 'PaymentIntent succeeded',
       cardDetails: {
-        brand: request.cardDetails?.cardNumber?.startsWith('4') ? 'VISA' : 'MASTERCARD',
-        last4: request.cardDetails?.last4 || request.cardDetails?.cardNumber?.slice(-4) || '4242',
+        brand: (request.digitalWallet?.network as any) || (request.cardDetails?.cardNumber?.startsWith('4') ? 'VISA' : 'MASTERCARD'),
+        last4: request.digitalWallet?.dpanLast4 || request.cardDetails?.last4 || request.cardDetails?.cardNumber?.slice(-4) || '4242',
+        isDigitalWallet: isWallet,
+        walletType,
       },
+      metadata: isWallet ? { walletType, liabilityShift: true } : undefined,
     };
   }
 
@@ -53,6 +62,26 @@ export class StripeGatewayAdapter implements IPaymentGatewayAdapter {
       success: true,
       gatewayRefundId: `re_${Date.now()}`,
       status: 'SUCCESS',
+    };
+  }
+
+  async tokenize(request: { cardDetails: { cardNumber?: string; last4?: string; expMonth?: string; expYear?: string } }): Promise<GatewayPaymentResult> {
+    const last4 = request.cardDetails.last4 || request.cardDetails.cardNumber?.slice(-4) || '4242';
+    const brand = request.cardDetails.cardNumber?.startsWith('4') ? 'VISA' : 'MASTERCARD';
+    this.logger.log(`[STRIPE] Creating Customer PaymentMethod token: brand=${brand}, last4=${last4}`);
+
+    return {
+      success: true,
+      status: 'CAPTURED',
+      gatewayTransactionId: `pm_${Date.now()}_tok_${Math.random().toString(36).substring(2, 9)}`,
+      rawResponseCode: 'succeeded',
+      rawResponseMessage: 'PaymentMethod created',
+      cardDetails: {
+        brand,
+        last4,
+        expMonth: request.cardDetails.expMonth || '12',
+        expYear: request.cardDetails.expYear || '2028',
+      },
     };
   }
 }
@@ -120,17 +149,23 @@ export class CheckoutGatewayAdapter implements IPaymentGatewayAdapter {
       };
     }
 
+    const isWallet = Boolean(request.digitalWallet);
+    const walletType = request.digitalWallet?.walletType;
+
     return {
       success: true,
       status: 'CAPTURED',
       gatewayTransactionId: `CKO-${Date.now()}`,
       gatewayAuthCode: `AUTH-CKO-${Math.floor(100000 + Math.random() * 900000)}`,
       rawResponseCode: '10000',
-      rawResponseMessage: 'Approved',
+      rawResponseMessage: isWallet ? `Approved ${walletType} Payment` : 'Approved',
       cardDetails: {
-        brand: 'VISA',
-        last4: request.cardDetails?.last4 || '4242',
+        brand: (request.digitalWallet?.network as any) || 'VISA',
+        last4: request.digitalWallet?.dpanLast4 || request.cardDetails?.last4 || '4242',
+        isDigitalWallet: isWallet,
+        walletType,
       },
+      metadata: isWallet ? { walletType, liabilityShift: true } : undefined,
     };
   }
 

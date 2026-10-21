@@ -71,19 +71,25 @@ export class MockGatewayAdapter implements IPaymentGatewayAdapter {
     }
 
     // Default: Success
+    const isWallet = Boolean(request.digitalWallet);
+    const walletType = request.digitalWallet?.walletType;
+
     return {
       success: true,
       status: 'CAPTURED',
       gatewayTransactionId: `MOCK-TX-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
       gatewayAuthCode: `AUTH-${Math.floor(100000 + Math.random() * 900000)}`,
       rawResponseCode: '00',
-      rawResponseMessage: 'Approved',
+      rawResponseMessage: isWallet ? `Approved ${walletType} Payment` : 'Approved',
       cardDetails: {
-        brand: request.cardDetails?.cardNumber?.startsWith('4') ? 'VISA' : 'MASTERCARD',
-        last4: request.cardDetails?.last4 || request.cardDetails?.cardNumber?.slice(-4) || '4242',
+        brand: (request.digitalWallet?.network as any) || (request.cardDetails?.cardNumber?.startsWith('4') ? 'VISA' : 'MASTERCARD'),
+        last4: request.digitalWallet?.dpanLast4 || request.cardDetails?.last4 || request.cardDetails?.cardNumber?.slice(-4) || '4242',
         expMonth: request.cardDetails?.expMonth || '12',
         expYear: request.cardDetails?.expYear || '2028',
+        isDigitalWallet: isWallet,
+        walletType,
       },
+      metadata: isWallet ? { walletType, liabilityShift: true } : undefined,
     };
   }
 
@@ -93,6 +99,26 @@ export class MockGatewayAdapter implements IPaymentGatewayAdapter {
       success: true,
       gatewayRefundId: `MOCK-REF-${Date.now()}`,
       status: 'SUCCESS',
+    };
+  }
+
+  async tokenize(request: { cardDetails: { cardNumber?: string; last4?: string; expMonth?: string; expYear?: string } }): Promise<GatewayPaymentResult> {
+    const last4 = request.cardDetails.last4 || request.cardDetails.cardNumber?.slice(-4) || '4242';
+    const brand = request.cardDetails.cardNumber?.startsWith('4') ? 'VISA' : 'MASTERCARD';
+    this.logger.log(`[MOCK] Tokenizing card instrument: brand=${brand}, last4=${last4}`);
+
+    return {
+      success: true,
+      status: 'CAPTURED',
+      gatewayTransactionId: `tok_mock_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
+      rawResponseCode: '00',
+      rawResponseMessage: 'Tokenized successfully',
+      cardDetails: {
+        brand,
+        last4,
+        expMonth: request.cardDetails.expMonth || '12',
+        expYear: request.cardDetails.expYear || '2028',
+      },
     };
   }
 }

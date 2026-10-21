@@ -110,13 +110,15 @@ graph TD
 | Module | Core Responsibility | Public API / Contracts | Emitted Domain Events | Subscribed Domain Events |
 | :--- | :--- | :--- | :--- | :--- |
 | **`TenancyModule`** | Tenant isolation, merchant account registry, `AsyncLocalStorage` context propagation, AES-256-GCM. | `TenancyService`, `TenancyContextService` | None | None |
-| **`PaymentsModule`** | Payment charges, auth/capture, voids, refunds, distributed idempotency, lifecycle FSM. | `ChargesController`, `PaymentTransactionEntity` | `payment.captured`, `payment.declined`, `payment.refunded` | None |
-| **`RoutingModule`** | BIN lookup, card brand detection, dynamic acquirer routing, circuit breakers, auto-cascades. | `CascadingOrchestratorService`, `SmartRoutingService` | None | None |
-| **`GatewaysModule`** | Pluggable PSP drivers (`IPaymentGatewayAdapter`), dynamic provider registration, normalized errors. | `PaymentGatewayFactory`, adapters | None | None |
-| **`LedgerModule`** | Double-entry accounting, 80/20 platform commission splits, creator wallet balances, payouts. | `LedgerService`, `LedgerController` | `payout.disbursed` | `payment.captured`, `payment.refunded` |
-| **`SubscriptionsModule`** | Recurring billing schedules, subscription plans, grace periods, dunning retry schedules. | `SubscriptionsService`, `SubscriptionsController` | `subscription.billed` | None |
-| **`DisputesModule`** | Ethoca/Verifi pre-chargeback alerts, 3DS2 liability shift tracking, arbitration evidence. | `DisputesService`, `DisputesController` | `dispute.opened` | None |
+| **`PaymentsModule`** | Payment charges, digital wallets, terminals, checkout sessions, customer tokenization, voids, full/partial refunds, distributed idempotency, lifecycle FSM. | `ChargesController`, `WalletsController`, `TerminalsController`, `CheckoutSessionsController`, `TokensController`, `RefundsController`, `PaymentTransactionRepositoryPort` | `transaction.initiated`, `transaction.captured`, `transaction.declined`, `transaction.cascaded`, `transaction.refunded`, `transaction.voided`, `payment_method.tokenized` | None |
+| **`RoutingModule`** | BIN lookup, card brand detection, dynamic acquirer routing, circuit breakers, auto-cascades. | `CascadingOrchestratorService`, `SmartRoutingService`, Strategy rules | None | None |
+| **`GatewaysModule`** | Pluggable PSP drivers (`IPaymentGatewayAdapter`), dynamic provider registration, normalized errors. | `PaymentGatewayFactory`, adapters, `GatewayConfigService` | None | None |
+| **`LedgerModule`** | Double-entry accounting, 80/20 platform commission splits, creator wallet balances, payouts. | `LedgerService`, `LedgerController`, `JournalEntryAggregate`, `LedgerRepositoryPort` | `ledger.journal-entry.created`, `ledger.payout.disbursed` | `payment.captured`, `payment.refunded` |
+| **`SubscriptionsModule`** | Recurring billing schedules, subscription plans, grace periods, dunning retry schedules. | `SubscriptionsService`, `SubscriptionsController`, `SubscriptionAggregate`, `SubscriptionRepositoryPort` | `subscription.created`, `subscription.renewed`, `subscription.past_due`, `subscription.unpaid`, `subscription.canceled` | None |
+| **`DisputesModule`** | Ethoca/Verifi pre-chargeback alerts, 3DS2 liability shift tracking, arbitration evidence. | `DisputesService`, `DisputesController`, `DisputeAggregate`, `DisputeRepositoryPort` | `dispute.ingested`, `dispute.defused_by_refund`, `dispute.evidence_submitted`, `dispute.resolved` | None |
 | **`WebhooksModule`** | Inbound raw body HMAC signature verification, replay protection, outbound webhooks. | `WebhooksService`, `WebhooksController` | None | `payment.captured`, `payment.declined`, `dispute.opened` |
+| **`MetricsModule`** | Prometheus telemetry exporter (`GET /metrics`), golden signals, decline rates, volume by gateway. | `MetricsService`, `MetricsController` | None | `payment.captured`, `payment.declined`, `payment.refunded` |
+
 
 ---
 
@@ -131,7 +133,35 @@ In our Modular Monolith, modules do not import each other's private services or 
 
 ---
 
-## 4. Financial Consistency & Double-Entry Integrity
+## 4. Domain-Driven Design (DDD) & SOLID Foundations
+
+To ensure enterprise-grade maintainability, testability, and decoupling, the platform enforces strict DDD patterns and SOLID principles across core modules:
+
+### A. Domain-Driven Design (DDD) Artifacts
+1. **Value Objects (`src/modules/payments/domain/value-objects/`)**:
+   - `Money`: Immutable value object ensuring mathematical precision, non-negative bounds, currency matching invariants, and minor-unit conversions (cents/JPY).
+   - `TransactionReference`: Validates merchant reference formats, prevents malformed strings, and enforces uniqueness contracts.
+   - `CardSummaryVO`: PCI-DSS SAQ-A compliant representation of payment instruments (brand, masked `last4`, expiry, and digital wallet metadata).
+2. **Aggregate Root (`PaymentTransactionAggregate`)**:
+   - Maintains all transaction invariants and encapsulates the transaction state machine (INITIATED $\to$ PENDING $\to$ CAPTURED / DECLINED / FAILED).
+   - Records cascade attempts immutably.
+   - Dispatches decoupled domain events (`TransactionInitiatedDomainEvent`, `TransactionCapturedDomainEvent`, `TransactionDeclinedDomainEvent`, `TransactionCascadedDomainEvent`).
+3. **Repository Ports & Adapters (`IPaymentTransactionRepository`)**:
+   - Isolates pure domain logic from database persistence details.
+   - TypeORM adapter (`TypeOrmPaymentTransactionRepository`) handles mapping between PostgreSQL entities and domain aggregates.
+
+### B. SOLID Principles in Action
+- **Single Responsibility Principle (SRP)**: Distinct layers for routing rules, acquirer drivers, circuit breakers, and payment orchestration.
+- **Open/Closed Principle (OCP)**: 
+  - `SmartRoutingService` refactored to the **Strategy Pattern** via `IRoutingRuleStrategy`. New routing policies (e.g. VIP routing, volume tiers) can be added without editing core evaluation loops.
+  - Pluggable gateway adapters implement `IPaymentGatewayAdapter`. Adding a new acquirer requires zero changes to existing adapters.
+- **Liskov Substitution Principle (LSP)**: All payment adapters (`Stripe`, `Till`, `Checkout`, `Nuvei`, `CCBill`, `Pix`, `Crypto`, `Mock`) conform to `IPaymentGatewayAdapter` contracts and normalize errors to `NormalizedErrorCode`.
+- **Interface Segregation Principle (ISP)**: Granular interfaces for POS terminals, digital wallets, and webhooks.
+- **Dependency Inversion Principle (DIP)**: Application logic depends on abstractions (`IPaymentTransactionRepository`, `IPaymentGatewayAdapter`) injected via NestJS dependency injection.
+
+---
+
+## 5. Financial Consistency & Double-Entry Integrity
 
 The Modular Monolith enforces absolute financial integrity:
 - **No Floating Balances**: Balances are calculated by summing immutable debit and credit entries.
@@ -141,7 +171,16 @@ The Modular Monolith enforces absolute financial integrity:
 
 ---
 
-## 5. Technology Stack Summary
+## 6. Database-Level Encrypted Provider Credentials (Zero-Secret .env)
+
+All PSP API keys, secrets, and merchant identifiers are stored securely at the database level in the `gateway_configs` table:
+- **AES-256-GCM Encryption**: High-security encryption at rest with unique 12-byte IV and 16-byte authentication tag per credential.
+- **60s In-Memory Decryption Cache**: Sub-millisecond latency for high-throughput transactions with automatic cache eviction on configuration updates.
+- **Zero Raw Secrets in Environment**: Developer `.env` files contain only infrastructure connections and the master encryption key (`ENCRYPTION_MASTER_KEY`).
+
+---
+
+## 7. Technology Stack Summary
 
 | Layer | Technology | Role |
 | :--- | :--- | :--- |

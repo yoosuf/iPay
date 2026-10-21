@@ -52,6 +52,22 @@
 |---|---|---|
 | `POST` | `/api/v1/webhooks/:gatewayCode` | Ingest and verify inbound webhooks from any external PSP |
 
+### G. Digital Wallets (Apple Pay & Google Pay)
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/api/v1/payments/wallets/apple-pay/validate-merchant` | Validates Apple Pay merchant session via Apple validation servers (mTLS) |
+| `GET`  | `/api/v1/payments/wallets/apple-pay/config` | Retrieves Apple Pay SDK capabilities, merchant ID, and allowed networks |
+| `GET`  | `/api/v1/payments/wallets/google-pay/config` | Retrieves Google Pay `PaymentsClient` tokenization specs, environment, and config |
+| `POST` | `/api/v1/payments/wallets/charge` | Dedicated high-conversion Apple Pay & Google Pay charge endpoint with smart routing & cascading |
+
+### H. Database-Level Gateway Providers & Credentials Management
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/api/v1/gateways/configs` | Securely stores and encrypts provider API keys, merchant IDs, and wallet certs in PostgreSQL (AES-256-GCM) |
+| `GET`  | `/api/v1/gateways/configs/:merchantCode` | Lists active provider configurations for a merchant (secrets masked) |
+| `GET`  | `/api/v1/gateways/configs/:merchantCode/:gatewayCode/public` | Retrieves public configuration for frontend checkout SDKs |
+| `DELETE`| `/api/v1/gateways/configs/:merchantCode/:gatewayCode` | Disables a gateway provider for a merchant |
+
 ---
 
 ## 3. Universal Request & Response Schemas
@@ -143,6 +159,136 @@ Demonstrating real-time cascading and smart routing resolution:
     "receiptNumber": "REC-99812"
   }
 }
+```
+
+---
+
+### Example 3: Tokenization & 1-Click Pay (`POST /api/v1/payments/tokens/register` & `sale`)
+
+#### Registration Request Body
+```json
+{
+  "merchantAccountCode": "MA_GLOBAL_01",
+  "customerReference": "cust_fan_9812",
+  "cardDetails": {
+    "cardNumber": "4242424242424242",
+    "expMonth": "12",
+    "expYear": "2028",
+    "cvv": "123",
+    "holderName": "Jane Doe"
+  },
+  "isDefault": true
+}
+```
+
+#### Token Sale Request Body (`POST /api/v1/payments/tokens/sale`)
+```json
+{
+  "merchantAccountCode": "MA_GLOBAL_01",
+  "transactionReference": "TX-SUB-2026-009",
+  "tokenId": "f81d4fae-7dec-11d0-a765-00a0c91e6bf6",
+  "amount": 19.99,
+  "currency": "USD",
+  "customerEmail": "jane.doe@example.com"
+}
+```
+
+---
+
+### Example 4: Full or Partial Refund (`POST /api/v1/payments/refunds`)
+
+#### Request Body
+```json
+{
+  "transactionReference": "TX-20261021-88912",
+  "refundReference": "REF-20261021-01",
+  "amount": 25.00,
+  "reason": "Customer return - defective item"
+}
+```
+
+#### Response (200 OK)
+```json
+{
+  "success": true,
+  "data": {
+    "refundReference": "REF-20261021-01",
+    "transactionReference": "TX-20261021-88912",
+    "amount": 25.00,
+    "currency": "USD",
+    "status": "SUCCESS",
+    "gatewayRefundId": "re_3NsYqF2eZvKYlo2C0O",
+    "newTransactionStatus": "PARTIALLY_REFUNDED",
+    "remainingRefundableBalance": 74.99,
+    "createdAt": "2026-10-21T11:00:00.000Z"
+  }
+}
+```
+
+---
+
+### Example 5: Inbound PSP Webhook (`POST /api/v1/webhooks/:gatewayCode`)
+
+#### Headers
+```http
+POST /api/v1/webhooks/STRIPE HTTP/1.1
+Host: api.hs-payments.com
+Content-Type: application/json
+Stripe-Signature: t=1729510000,v1=5257a869e7ecebeda32affa62cdca3fa51cad7e77a0e56ff536d0ce8e108d8bd
+```
+
+#### Response (200 OK)
+```json
+{
+  "success": true,
+  "data": {
+    "received": true,
+    "gatewayCode": "STRIPE",
+    "eventId": "evt_3NsYqF2eZvKYlo2C0O",
+    "statusUpdated": true,
+    "transactionReference": "TX-20261021-88912",
+    "newStatus": "CAPTURED"
+  }
+}
+```
+
+---
+
+### Example 6: Disburse Creator Payout (`POST /api/v1/ledger/accounts/:accountCode/payouts`)
+
+#### Request Body
+```json
+{
+  "amount": 150.00,
+  "destinationRail": "CRYPTO_USDT"
+}
+```
+
+#### Response (200 OK)
+```json
+{
+  "success": true,
+  "data": {
+    "payoutId": "PAYOUT-1729510000-abc123",
+    "remainingBalance": 850.00
+  }
+}
+```
+
+---
+
+### Example 7: Prometheus Metrics Exposition (`GET /metrics`)
+
+#### Response (200 OK - `Content-Type: text/plain; version=0.0.4; charset=utf-8`)
+```text
+# HELP hs_payment_transactions_total Total count of payment transactions processed by status, currency, and gateway
+# TYPE hs_payment_transactions_total counter
+hs_payment_transactions_total{status="CAPTURED",currency="USD",gateway="STRIPE"} 1420
+hs_payment_transactions_total{status="DECLINED",currency="USD",gateway="CHECKOUT"} 34
+
+# HELP hs_payment_volume_total Total captured transaction volume by currency and gateway
+# TYPE hs_payment_volume_total counter
+hs_payment_volume_total{currency="USD",gateway="STRIPE"} 142000.50
 ```
 
 ---

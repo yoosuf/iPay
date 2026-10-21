@@ -66,13 +66,17 @@ When a primary acquirer returns a **Soft Decline**, the payment engine does not 
   - **Volume Caps:** Distribute volume (e.g., 50% Acquirer A, 30% Acquirer B, 20% Acquirer C).
   - **Chargeback Dispersion:** If Acquirer A's monthly chargeback ratio approaches 0.65%, throttle volume and shift traffic to pristine MIDs to stay far below the 0.9% Visa threshold.
 
-### Pillar 4: Alternative Payment Methods (APMs) & Un-blockable Rails
-For geographies where credit cards have low penetration or high banking friction:
-1. **Local Payment Rails:**
+### Pillar 4: Digital Wallets (Apple Pay & Google Pay), APMs & Un-blockable Rails
+For frictionless one-click checkout and regions where credit cards encounter friction:
+1. **Digital Wallets (Apple Pay & Google Pay):**
+   - **Biometric Cryptographic Authentication:** Apple Pay (Touch ID / Face ID) and Google Pay (Android Biometrics / Device Screen Lock) generate dynamic cryptograms (CAVV/AAV) with Electronic Commerce Indicators (`ECI 05` or `07`).
+   - **Automatic SCA Exemption & Fraud Liability Shift:** In the European Union (PSD2) and globally, biometric authorization satisfies Strong Customer Authentication (SCA) automatically without clunky 3DS redirects, achieving 98%+ authorization rates.
+   - **Smart Routing & Cascading:** Routed dynamically across Tier-1 acquirers (`STRIPE` -> `CHECKOUT` -> `NUVEI`) via `RULE_DIGITAL_WALLET_APPLE_PAY` and `RULE_DIGITAL_WALLET_GOOGLE_PAY`.
+2. **Local Payment Rails:**
    - **Brazil:** Pix (instant QR/key transfer, 0% chargeback risk).
    - **India:** UPI (GooglePay / PhonePe / Paytm).
    - **Europe:** iDEAL (Netherlands), Bancontact (Belgium), Sofort/Klarna, SEPA Instant.
-2. **Cryptocurrency Rails (Web3 Non-Custodial / Custodial):**
+3. **Cryptocurrency Rails (Web3 Non-Custodial / Custodial):**
    - Direct USDT/USDC (TRC20, Polygon, Solana, Ethereum) via gateways (NOWPayments, BitPay, or internal non-custodial wallet sweepers).
    - Immune to bank chargebacks, freeze orders, or cross-border payment rails blocks.
 

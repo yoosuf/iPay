@@ -13,6 +13,7 @@ import {
   PaymentChannel,
   CurrencyCode,
 } from '../../gateways/interfaces/payment-gateway-adapter.interface';
+import { DigitalWalletDetailsDto } from './digital-wallet.dto';
 
 export class CardDetailsDto {
   @ApiPropertyOptional({ example: '4242424242424242' })
@@ -62,9 +63,9 @@ export class CreateChargeDto {
 
   @ApiProperty({
     example: 'WEB_PAY',
-    enum: ['CARD_PRESENT', 'WEB_PAY', 'TOKEN_PAY', 'QR', 'APM_INSTANT', 'CRYPTO'],
+    enum: ['CARD_PRESENT', 'WEB_PAY', 'TOKEN_PAY', 'QR', 'APM_INSTANT', 'CRYPTO', 'DIGITAL_WALLET'],
   })
-  @IsIn(['CARD_PRESENT', 'WEB_PAY', 'TOKEN_PAY', 'QR', 'APM_INSTANT', 'CRYPTO'])
+  @IsIn(['CARD_PRESENT', 'WEB_PAY', 'TOKEN_PAY', 'QR', 'APM_INSTANT', 'CRYPTO', 'DIGITAL_WALLET'])
   channel!: PaymentChannel;
 
   @ApiProperty({ example: 'TX-20261021-99882', description: 'Unique Merchant Transaction Reference' })
@@ -81,6 +82,12 @@ export class CreateChargeDto {
   @Type(() => CardDetailsDto)
   @IsOptional()
   cardDetails?: CardDetailsDto;
+
+  @ApiPropertyOptional({ type: () => DigitalWalletDetailsDto, description: 'Apple Pay or Google Pay tokenized credentials' })
+  @ValidateNested()
+  @Type(() => DigitalWalletDetailsDto)
+  @IsOptional()
+  digitalWallet?: DigitalWalletDetailsDto;
 
   @ApiPropertyOptional({ example: 'customer@example.com' })
   @IsString()

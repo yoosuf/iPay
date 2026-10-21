@@ -225,3 +225,28 @@ export class PaymentGatewayFactory {
   }
 }
 ```
+
+---
+
+## 5. Webhook Signature Verification Strategy Pattern (OCP)
+
+Each payment gateway signs inbound event webhooks differently. The engine enforces the **Open-Closed Principle (OCP)** using pluggable verification strategies:
+
+```mermaid
+flowchart TD
+    INBOUND["Inbound Webhook Request<br/>(POST /api/v1/webhooks/:gatewayCode)"] --> REGISTRY["WebhookVerifierRegistry<br/>(Strategy Selector)"]
+    
+    REGISTRY -->|gatewayCode = 'STRIPE'| STRIPE_STRAT["StripeWebhookVerificationStrategy<br/>- Checks 'stripe-signature'<br/>- Replay attack window <= 300s<br/>- HMAC-SHA256(timestamp.payload)"]
+    REGISTRY -->|gatewayCode = 'CHECKOUT'| CKO_STRAT["CheckoutWebhookVerificationStrategy<br/>- Checks 'cko-signature'<br/>- HMAC-SHA256(rawBody)"]
+    REGISTRY -->|gatewayCode = 'TILL'| TILL_STRAT["TillWebhookVerificationStrategy<br/>- Checks 'x-till-signature'<br/>- HMAC-SHA256(rawBody)"]
+    REGISTRY -->|Other / Generic| STD_STRAT["StandardHmacWebhookVerificationStrategy<br/>- Timing-safe crypto comparison"]
+```
+
+### Verification Security Matrix
+| Provider | Header | Hash Algorithm | Replay Window | Timing-Safe Comparison |
+| :--- | :--- | :--- | :--- | :--- |
+| **Stripe** | `stripe-signature` (`t=...,v1=...`) | HMAC-SHA256 | Strict 300 seconds | `crypto.timingSafeEqual` |
+| **Checkout.com** | `cko-signature` | HMAC-SHA256 | Session Bound | `crypto.timingSafeEqual` |
+| **Till Payments** | `x-till-signature` | HMAC-SHA256 | Terminal Bound | `crypto.timingSafeEqual` |
+| **Standard / Fallback**| `x-webhook-signature` | HMAC-SHA256 | Timestamp Header | `crypto.timingSafeEqual` |
+

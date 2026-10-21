@@ -52,6 +52,7 @@ export class ChargesController {
       channel: dto.channel,
       paymentToken: dto.paymentToken,
       cardDetails: dto.cardDetails,
+      digitalWallet: dto.digitalWallet,
       customerEmail: dto.customerEmail,
       customerReference: dto.customerReference,
       billingCountry: dto.billingCountry,

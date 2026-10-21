@@ -1,30 +1,25 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Injectable, NotFoundException, Inject } from '@nestjs/common';
+import { TENANCY_REPOSITORY, TenancyRepositoryPort } from './domain/ports/tenancy-repository.port';
 import { TenantEntity } from '../../database/entities/tenant.entity';
-import { MerchantAccountEntity } from '../../database/entities/merchant-account.entity';
+import { MerchantAccountAggregate } from './domain/aggregates/merchant-account.aggregate';
 
 @Injectable()
 export class TenancyService {
   constructor(
-    @InjectRepository(TenantEntity)
-    private readonly tenantRepo: Repository<TenantEntity>,
-    @InjectRepository(MerchantAccountEntity)
-    private readonly merchantRepo: Repository<MerchantAccountEntity>,
+    @Inject(TENANCY_REPOSITORY)
+    private readonly tenancyRepo: TenancyRepositoryPort,
   ) {}
 
   async getTenantByCode(code: string): Promise<TenantEntity> {
-    const tenant = await this.tenantRepo.findOne({ where: { code, isActive: true } });
+    const tenant = await this.tenancyRepo.getTenantByCode(code);
     if (!tenant) {
       throw new NotFoundException(`Tenant with code '${code}' not found or inactive`);
     }
     return tenant;
   }
 
-  async getMerchantAccount(tenantId: string, code: string): Promise<MerchantAccountEntity> {
-    const account = await this.merchantRepo.findOne({
-      where: { tenantId, code, isActive: true },
-    });
+  async getMerchantAccount(tenantId: string, code: string): Promise<MerchantAccountAggregate> {
+    const account = await this.tenancyRepo.getMerchantAccount(tenantId, code);
     if (!account) {
       throw new NotFoundException(`Merchant account '${code}' not found for tenant`);
     }

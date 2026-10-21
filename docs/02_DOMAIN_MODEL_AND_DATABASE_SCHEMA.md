@@ -283,4 +283,97 @@ CREATE TABLE outbound_callbacks (
 CREATE INDEX idx_callbacks_pending 
     ON outbound_callbacks(status, next_retry_at) 
     WHERE status = 'PENDING';
+
+-- General Ledger Accounts & Double-Entry Postings
+CREATE TABLE ledger_accounts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id),
+    account_code VARCHAR(64) NOT NULL UNIQUE,
+    account_name VARCHAR(128) NOT NULL,
+    type VARCHAR(32) NOT NULL, -- 'CREATOR_WALLET', 'PLATFORM_COMMISSION', 'GATEWAY_CLEARING', 'RESERVE_HOLD'
+    currency VARCHAR(8) NOT NULL DEFAULT 'USD',
+    balance NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
+    available_for_payout NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE ledger_entries (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id),
+    journal_id VARCHAR(64) NOT NULL,
+    account_code VARCHAR(64) NOT NULL REFERENCES ledger_accounts(account_code),
+    direction VARCHAR(16) NOT NULL, -- 'DEBIT', 'CREDIT'
+    amount NUMERIC(14, 2) NOT NULL CHECK (amount > 0),
+    currency VARCHAR(8) NOT NULL,
+    transaction_reference VARCHAR(64) NOT NULL,
+    narration VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_ledger_entries_jrn ON ledger_entries(journal_id);
+CREATE INDEX idx_ledger_entries_acct ON ledger_entries(account_code, created_at DESC);
+
+-- Subscriptions & Recurring Billing
+CREATE TABLE subscriptions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id),
+    merchant_account_code VARCHAR(64) NOT NULL,
+    customer_reference VARCHAR(128) NOT NULL,
+    plan_code VARCHAR(64) NOT NULL,
+    amount NUMERIC(10, 2) NOT NULL CHECK (amount > 0),
+    currency VARCHAR(8) NOT NULL DEFAULT 'USD',
+    billing_interval VARCHAR(32) NOT NULL DEFAULT 'MONTHLY', -- 'DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'
+    status VARCHAR(32) NOT NULL DEFAULT 'ACTIVE', -- 'ACTIVE', 'PAST_DUE', 'DUNNING', 'CANCELED', 'EXPIRED'
+    stored_payment_method_token VARCHAR(128),
+    dunning_attempts INT NOT NULL DEFAULT 0,
+    next_billing_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_subscriptions_next_bill ON subscriptions(status, next_billing_at) WHERE status = 'ACTIVE' OR status = 'PAST_DUE';
+
+-- Disputes & Fraud Mitigation
+CREATE TABLE disputes (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id),
+    dispute_reference VARCHAR(64) NOT NULL UNIQUE,
+    transaction_reference VARCHAR(64) NOT NULL,
+    amount NUMERIC(12, 2) NOT NULL CHECK (amount > 0),
+    currency VARCHAR(8) NOT NULL DEFAULT 'USD',
+    reason_code VARCHAR(64) NOT NULL DEFAULT 'FRAUD_UNRECOGNIZED',
+    status VARCHAR(32) NOT NULL DEFAULT 'PRE_ALERT_RECEIVED', -- 'PRE_ALERT_RECEIVED', 'DEFLECTED_AUTO_REFUNDED', 'CHARGEBACK_OPEN', 'REPRESENTMENT_SUBMITTED', 'WON', 'LOST'
+    source VARCHAR(32) NOT NULL DEFAULT 'ETHOCA', -- 'ETHOCA', 'VERIFI', 'VISA_VROL', 'MASTERCARD_MCOM'
+    has_3ds_liability_shift BOOLEAN NOT NULL DEFAULT FALSE,
+    evidence JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_disputes_ref ON disputes(dispute_reference);
+CREATE INDEX idx_disputes_tx ON disputes(transaction_reference);
 ```
+
+---
+
+## 4. Domain-Driven Design (DDD) & SOLID Mapping
+
+| DDD Pattern | Architectural Component | Responsibility & Invariants |
+| :--- | :--- | :--- |
+| **Aggregate Root** | `PaymentTransactionAggregate` | Encapsulates FSM states, cascade attempts, and dispatches domain events (`TransactionCapturedDomainEvent`, `TransactionDeclinedDomainEvent`). |
+| **Aggregate Root** | `JournalEntryAggregate` | Guarantees balanced double-entry accounting invariant ($\sum \text{Debits} = \sum \text{Credits}$ down to the minor unit). |
+| **Aggregate Root** | `SubscriptionAggregate` | Manages recurring renewal cycles, dunning retries, and automated cancellations. |
+| **Aggregate Root** | `DisputeAggregate` | Controls Ethoca/Verifi pre-alert deflection refunds and 3DS liability shift evidence representment. |
+| **Value Object** | `Money` | Integer minor-unit arithmetic, same-currency assertions, zero-decimal support (JPY). |
+| **Value Object** | `TransactionReference` | Formatting and uniqueness invariants. |
+| **Value Object** | `CardSummary` | PCI-DSS SAQ-A compliant masking (`411111******1111`) and digital wallet tokens. |
+| **Value Object** | `PostingLine` | Direction (`DEBIT`/`CREDIT`), immutable money, accountCode. |
+| **Value Object** | `BillingCycle` | Renewal intervals and exact next billing calculation. |
+| **Repository Port (DIP)**| `PaymentTransactionRepositoryPort` | Domain persistence interface decoupled from TypeORM. |
+| **Repository Port (DIP)**| `LedgerRepositoryPort` | Domain persistence interface for accounts, journals, and atomic payouts. |
+| **Repository Port (DIP)**| `SubscriptionRepositoryPort` | Domain persistence interface for subscription records. |
+| **Repository Port (DIP)**| `DisputeRepositoryPort` | Domain persistence interface for disputes and evidence. |
+| **Strategy Pattern (OCP)** | `RoutingRuleStrategy` | Pluggable rule evaluation (Domestic BIN, Digital Wallets, Creators). |
+| **Strategy Pattern (OCP)** | `IDunningStrategy` | Pluggable soft-decline dunning retry schedules (`ExponentialBackoffDunningStrategy`). |
+
