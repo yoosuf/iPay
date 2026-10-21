@@ -1,0 +1,39 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: hs_payment_postgres
+    restart: always
+    environment:
+      POSTGRES_USER: hs_user
+      POSTGRES_PASSWORD: hs_password_secure
+      POSTGRES_DB: hs_payment_db
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U hs_user -d hs_payment_db']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: hs_payment_redis
+    restart: always
+    command: ['redis-server', '--appendonly', 'yes', '--requirepass', 'redis_secret_password']
+    ports:
+      - '6379:6379'
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', '-a', 'redis_secret_password', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgdata:
+  redisdata:
