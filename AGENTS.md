@@ -1,0 +1,30 @@
+# OpusPay NextGen Payment Engine — Agent Guidelines
+
+Welcome to the NestJS Payment Service (`ox_payment_engine`). This repository is designed for multi-agent autonomous engineering.
+
+## 1. Project Specifications
+All technical specifications and system designs are located in `docs/`:
+- `01_ARCHITECTURE_OVERVIEW.md`: Hexagonal architecture, ports & adapters, component topology.
+- `02_DOMAIN_MODEL_AND_DATABASE_SCHEMA.md`: ER models, state machine transitions, TypeORM schemas.
+- `03_PAYMENT_GATEWAY_ADAPTER_SPEC.md`: `IPaymentGatewayAdapter` interface, driver lifecycle, error normalization.
+- `04_API_SPECIFICATION.md`: REST endpoints, idempotency headers, OpenAPI schemas.
+- `05_SECURITY_AUTHENTICATION_AND_TENANCY.md`: OAuth2/API Key guards, PCI-DSS compliance, AES-256-GCM.
+- `06_IMPLEMENTATION_ROADMAP_AND_PROJECT_STRUCTURE.md`: 5-phase execution plan and canonical layout.
+
+## 2. Dedicated Agentic Skills
+Specialized skills are available in `.agents/skills/`:
+- `payment-gateway-adapter`: Building and testing PSP adapters (Till, Payrix, Stripe, Mock).
+- `payment-idempotency-and-state`: Implementing distributed idempotency locks, Redis Redlock, and state transitions.
+- `payment-webhook-pipeline`: Implementing inbound raw body HMAC signature validation and BullMQ event dispatch.
+- `payment-multitenancy-security`: Enforcing AsyncLocalStorage tenant scoping, AES-256-GCM credential encryption, and API keys.
+- `payment-e2e-testing`: Setting up Testcontainers (Postgres + Redis), mock gateway scenarios, and concurrency tests.
+
+## 3. Agentic Worktrees & Execution Trees
+Implementation tasks are organized into isolated agentic worktrees in `.agents/worktrees/`:
+- `PHASE_1_FOUNDATION.md`: NestJS scaffold, Docker Compose, DB migrations, Hexagonal gateway port & Mock adapter.
+- `PHASE_2_CORE_PROCESSING.md`: Multi-tenancy guard, Terminal sale endpoint, Till adapter, Redis idempotency interceptor.
+- `PHASE_3_WEB_AND_WEBHOOKS.md`: Hosted checkout sessions, raw HMAC webhook pipeline, BullMQ background queues.
+- `PHASE_4_TOKENS_AND_REFUNDS.md`: Card tokenization, stored payment methods, full/partial refunds, over-refund guard.
+- `PHASE_5_HARDENING.md`: Swagger/OpenAPI docs, stress testing, health probes, Prometheus metrics.
+
+Run `bash scripts/setup-agentic-worktrees.sh` to initialize isolated git worktree directories for parallel agentic development.

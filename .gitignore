@@ -1,0 +1,21 @@
+# Dependencies & build
+node_modules/
+dist/
+build/
+coverage/
+
+# Worktrees directory (isolated agent working trees)
+.worktrees/
+
+# Environment & credentials
+.env
+.env.*.local
+*.pem
+*.key
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
