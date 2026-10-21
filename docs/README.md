@@ -1,35 +1,37 @@
-# Universal NextGen Payment Engine — AI Specification & Solution Architecture
+# HS Payment Services — Universal Architecture & Solution Suite
 
-Welcome to the AI Specification and Architecture Suite for the modern, application-agnostic **Universal Payment Microservice** (`ox_payment_engine`).
+Welcome to the AI Specification and Architecture Suite for **HS Payment Services** (`hs_payment_engine`), a modern, high-performance, and application-agnostic **Universal Payment Orchestration & Processing Engine** built with [NestJS](https://nestjs.com/) and TypeScript.
 
 ## 1. Executive Summary
 
-This specification defines a dedicated, standalone, omni-channel **Payment Orchestration & Processing Engine** built with [NestJS](https://nestjs.com/) and TypeScript. 
-
-Designed from the ground up to power **any application type**—including **Global Creator & Fan Platforms** (e.g., OnlyFans/Patreon-style high-conversion setups), **Enterprise SaaS & Subscriptions**, **E-Commerce & Multi-Vendor Marketplaces**, **In-Person POS Retail**, and **Mobile & Web Apps**—this microservice adheres strictly to the **Single Responsibility Principle**: **it is solely a high-performance, resilient, and fault-tolerant payment engine**.
+Designed from the ground up to power **any application type**—including **Global Creator & Fan Platforms** (e.g., OnlyFans/Patreon-style high-conversion setups), **Enterprise SaaS & Subscriptions**, **E-Commerce & Multi-Vendor Marketplaces**, **In-Person POS Retail**, and **Mobile & Web Apps**—HS Payment Services adheres strictly to the **Single Responsibility Principle**: **it is solely an enterprise-grade, resilient, and fault-tolerant payment engine**.
 
 ### Core Value Proposition
 - **100% Application Agnostic:** Standardized REST APIs, webhooks, and client tokens integrate effortlessly with any frontend, backend microservice, ERP, or mobile app.
 - **"Never-Be-A-Blocker" Global Orchestration:** Real-time multi-acquirer cascading, intelligent BIN/domestic routing, and automatic failovers eliminate single-points-of-failure and maximize conversion rates.
 - **Provider-Agnostic Hexagonal Architecture:** Pluggable Payment Gateway Adapters (Checkout.com, Stripe, Adyen, Nuvei, CCBill, Segpay, Till, Payrix, dLocal, etc.) behind a unified domain port (`IPaymentGatewayAdapter`).
 - **Comprehensive Payment Method Coverage:** Credit/Debit Cards, Bank Debits (ACH, SEPA Instant), Regional Instant APMs (Pix, UPI, iDEAL), Mobile Wallets (Apple Pay, Google Pay), and Crypto Rails (USDT/USDC).
+- **Automated Subscriptions & Split Payouts:** Built-in recurring billing, smart dunning schedules, and multi-party revenue splitting for creator platforms and marketplaces.
+- **Chargeback & Fraud Shield:** Pre-auth risk scoring, dynamic 3DS2 liability shift, and pre-chargeback alerts (Ethoca/Verifi) to stay well below the 0.9% monitoring threshold.
 - **Enterprise Reliability & Concurrency:** Distributed idempotency (Redis Redlock), transactional state machines, and guaranteed-delivery webhook retries (BullMQ).
 - **Multi-Tenant & Multi-Merchant First:** Hierarchical isolation (Tenant -> Merchant -> MerchantAccount -> GatewayConfig) with strict database scoping and encrypted credentials.
-- **Zero Monolithic Bloat:** Zero UI rendering or customer management bloat; pure headless API-first design.
 
 ---
 
-## 2. Specification Document Map
+## 2. The 10-Document Specification Map
 
-| Document | Purpose & Key Topics |
-|---|---|
-| [01_ARCHITECTURE_OVERVIEW.md](01_ARCHITECTURE_OVERVIEW.md) | High-level architecture, C4 container & component diagrams, Hexagonal (Ports & Adapters) design, tech stack. |
-| [02_DOMAIN_MODEL_AND_DATABASE_SCHEMA.md](02_DOMAIN_MODEL_AND_DATABASE_SCHEMA.md) | Universal domain entities, transaction state machines, ER diagrams, TypeORM/Prisma schema definitions. |
-| [03_PAYMENT_GATEWAY_ADAPTER_SPEC.md](03_PAYMENT_GATEWAY_ADAPTER_SPEC.md) | Unified `IPaymentGatewayAdapter` interface, driver lifecycle, multi-acquirer mappings, error normalization. |
-| [04_API_SPECIFICATION.md](04_API_SPECIFICATION.md) | Application-agnostic REST endpoints, idempotency semantics, OpenAPI/Swagger schemas, error responses (RFC 7807). |
-| [05_SECURITY_AUTHENTICATION_AND_TENANCY.md](05_SECURITY_AUTHENTICATION_AND_TENANCY.md) | OAuth2/API Key authentication, multi-tenant resolution, PCI-DSS compliance scope, tokenization & encryption. |
-| [06_IMPLEMENTATION_ROADMAP_AND_PROJECT_STRUCTURE.md](06_IMPLEMENTATION_ROADMAP_AND_PROJECT_STRUCTURE.md) | Canonical NestJS directory structure, modular boundaries, phased implementation plan, testing strategy. |
-| [07_GLOBAL_PAYMENT_ORCHESTRATION_AND_SMART_ROUTING.md](07_GLOBAL_PAYMENT_ORCHESTRATION_AND_SMART_ROUTING.md) | Global multi-acquirer cascading, BIN domestic routing, circuit breakers, APMs (Pix/UPI), and Crypto rails. |
+| # | Document | Purpose & Key Topics |
+|---|---|---|
+| **01** | [01_ARCHITECTURE_OVERVIEW.md](01_ARCHITECTURE_OVERVIEW.md) | High-level architecture, C4 container & component diagrams, Hexagonal (Ports & Adapters) design, tech stack. |
+| **02** | [02_DOMAIN_MODEL_AND_DATABASE_SCHEMA.md](02_DOMAIN_MODEL_AND_DATABASE_SCHEMA.md) | Universal domain entities, transaction state machines, ER diagrams, PostgreSQL 16 DDL, and indexes. |
+| **03** | [03_PAYMENT_GATEWAY_ADAPTER_SPEC.md](03_PAYMENT_GATEWAY_ADAPTER_SPEC.md) | Unified `IPaymentGatewayAdapter` interface, driver lifecycle, multi-acquirer mappings, error normalization. |
+| **04** | [04_API_SPECIFICATION.md](04_API_SPECIFICATION.md) | Application-agnostic REST endpoints, idempotency semantics, OpenAPI/Swagger schemas, error responses (RFC 7807). |
+| **05** | [05_SECURITY_AUTHENTICATION_AND_TENANCY.md](05_SECURITY_AUTHENTICATION_AND_TENANCY.md) | OAuth2/API Key authentication, multi-tenant resolution, PCI-DSS compliance scope, tokenization & encryption. |
+| **06** | [06_IMPLEMENTATION_ROADMAP_AND_PROJECT_STRUCTURE.md](06_IMPLEMENTATION_ROADMAP_AND_PROJECT_STRUCTURE.md) | Canonical NestJS directory structure, modular boundaries, phased implementation plan, testing strategy. |
+| **07** | [07_GLOBAL_PAYMENT_ORCHESTRATION_AND_SMART_ROUTING.md](07_GLOBAL_PAYMENT_ORCHESTRATION_AND_SMART_ROUTING.md) | Global multi-acquirer cascading, BIN domestic routing, circuit breakers, APMs (Pix/UPI), and Crypto rails. |
+| **08** | [08_SUBSCRIPTIONS_RECURRING_AND_BILLING_ENGINE.md](08_SUBSCRIPTIONS_RECURRING_AND_BILLING_ENGINE.md) | Subscription plans, recurring token billing, proration, grace periods, dunning & smart retry schedules. |
+| **09** | [09_MARKETPLACES_SPLIT_PAYMENTS_AND_PAYOUTS.md](09_MARKETPLACES_SPLIT_PAYMENTS_AND_PAYOUTS.md) | Multi-party split payments, platform take-rates, creator/vendor wallets, and global disbursements (ACH, SEPA, Crypto). |
+| **10** | [10_DISPUTES_FRAUD_PREVENTION_AND_CHARGEBACKS.md](10_DISPUTES_FRAUD_PREVENTION_AND_CHARGEBACKS.md) | Multi-tier fraud defense, dynamic 3DS2 liability shift, Ethoca/Verifi pre-chargeback alerts, and dispute representment. |
 
 ---
 
@@ -45,18 +47,20 @@ flowchart TB
         MOBILE["Mobile Apps & Invoicing<br/>(In-App Checkout, QR Codes, Widgets)"]
     end
 
-    subgraph Service["Universal Payment Service (ox_payment_engine)"]
+    subgraph Service["HS Payment Services (hs_payment_engine)"]
         API["REST API Surface & OpenAPI Docs<br/>(/api/v1/payments/*)"]
         AUTH["Auth & Multi-Tenant Guard<br/>(API Key / OAuth2 Bearer / Client Tokens)"]
         CORE["Payment Orchestration Core<br/>(State Machine, Redis Redlock Idempotency)"]
         ROUTER["Smart Routing & Cascading Engine<br/>(BIN Analysis, Multi-Acquirer Fallbacks, Circuit Breaker)"]
+        SUB["Subscription & Billing Engine<br/>(Dunning, Proration, Invoicing)"]
+        SPLIT["Split Payments & Ledger<br/>(Multi-Vendor, Commission, Wallets)"]
         ADAPTERS["Unified Gateway Adapters Layer<br/>(Stripe, Checkout, Nuvei, CCBill, Till, Adyen, Pix, Crypto)"]
         QUEUES["Async Job Worker & Dispatcher<br/>(BullMQ / Redis Reliable Outbound Callbacks)"]
     end
 
     subgraph Storage["Data & Cache Tier"]
-        DB[(PostgreSQL / MySQL<br/>Multi-Tenant Transactions & Audits)]
-        CACHE[(Redis Cluster<br/>Idempotency, Distributed Locks, Queues)]
+        DB[(PostgreSQL / MySQL<br/>Multi-Tenant Transactions, Splits, Subscriptions)]
+        CACHE[(Redis Cluster<br/>Idempotency, Distributed Locks, Circuit Breakers, Queues)]
     end
 
     subgraph ExternalPSPs["External Payment Rails & Acquirers"]
@@ -64,7 +68,7 @@ flowchart TB
         ACQ_HIGHRISK["High-Conversion / Creator Acquirers<br/>(CCBill, Segpay, Verotel, Paxum)"]
         POS_TERMINALS["Hardware Terminals<br/>(Till Cloud POS, Verifone, Pax)"]
         APM_RAILS["Local Bank Rails & APMs<br/>(Pix, UPI, iDEAL, SEPA Instant)"]
-        CRYPTO_RAILS["Crypto Stablecoin Rails<br/>(USDT TRC20/Polygon, USDC)"]
+        CRYPTO_RAILS["Crypto Rails<br/>(USDT TRC20/Polygon, USDC)"]
     end
 
     Consumers -->|REST API + Idempotency-Key| API
@@ -73,6 +77,8 @@ flowchart TB
     CORE <--> CACHE
     CORE <--> DB
     CORE --> ROUTER
+    CORE --> SUB
+    CORE --> SPLIT
     ROUTER --> ADAPTERS
     ADAPTERS --> ExternalPSPs
     ExternalPSPs -->|Inbound Webhooks| API
