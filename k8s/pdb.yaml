@@ -1,0 +1,13 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: hs-payment-engine-pdb
+  namespace: payments
+  labels:
+    app.kubernetes.io/name: hs-payment-engine
+    app.kubernetes.io/part-of: hs-payment-services
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: hs-payment-engine

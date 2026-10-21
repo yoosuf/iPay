@@ -18,7 +18,7 @@ Designed from the ground up to power **any application type**—including **Glob
 
 ---
 
-## 2. The 11-Document Specification Map
+## 2. The 12-Document Specification Map
 
 | # | Document | Purpose & Key Topics |
 |---|---|---|
@@ -33,6 +33,7 @@ Designed from the ground up to power **any application type**—including **Glob
 | **09** | [09_MARKETPLACES_SPLIT_PAYMENTS_AND_PAYOUTS.md](docs/09_MARKETPLACES_SPLIT_PAYMENTS_AND_PAYOUTS.md) | Multi-party split payments, platform take-rates, creator/vendor wallets, and global disbursements (ACH, SEPA, Crypto). |
 | **10** | [10_DISPUTES_FRAUD_PREVENTION_AND_CHARGEBACKS.md](docs/10_DISPUTES_FRAUD_PREVENTION_AND_CHARGEBACKS.md) | Multi-tier fraud defense, dynamic 3DS2 liability shift, Ethoca/Verifi pre-chargeback alerts, and dispute representment. |
 | **11** | [11_GATEWAY_INTEGRATION_AND_PAYMENT_SETUP_GUIDE.md](docs/11_GATEWAY_INTEGRATION_AND_PAYMENT_SETUP_GUIDE.md) | Step-by-step developer guide for adding new gateway adapters, merchant onboarding, credentials, SAQ-A tokenization, and testing runbook. |
+| **12** | [12_PRODUCTION_ROLLOUT_AND_OPERATIONS_RUNBOOK.md](docs/12_PRODUCTION_ROLLOUT_AND_OPERATIONS_RUNBOOK.md) | Zero-downtime deployment, Kubernetes manifests, secrets provisioning, Prometheus metrics, and emergency incident procedures. |
 
 ---
 
@@ -104,9 +105,15 @@ flowchart TB
 
 ---
 
-## 5. Production Deployment Runbook
+## 5. Production Rollout & Deployment Runbook
 
-HS Payment Services is packaged as an Enterprise Modular Monolith ready for immediate containerized deployment across AWS, GCP, Azure, or private cloud infrastructure.
+HS Payment Services is packaged as an Enterprise Modular Monolith ready for immediate containerized deployment across AWS, GCP, Azure, or private cloud infrastructure. For the complete operational guide, see **[12_PRODUCTION_ROLLOUT_AND_OPERATIONS_RUNBOOK.md](docs/12_PRODUCTION_ROLLOUT_AND_OPERATIONS_RUNBOOK.md)**.
+
+### Automated Production Pre-Flight Check
+Before initiating any deployment, run the automated verification script:
+```bash
+bash scripts/production-rollout-check.sh
+```
 
 ### Quickstart A: Production Docker Compose Stack
 Brings up PostgreSQL 16, Redis 7, and the compiled NestJS microservice with automatic health checks via [docker/docker-compose.yml](docker/docker-compose.yml):
@@ -115,10 +122,13 @@ docker compose -f docker/docker-compose.yml up --build -d
 ```
 
 ### Quickstart B: Kubernetes Deployment (EKS / GKE / AKS)
-Deploys 3 replicas with Horizontal Pod Autoscaling (HPA) and rolling updates via [k8s/configmap.yaml](k8s/configmap.yaml) and [k8s/deployment.yaml](k8s/deployment.yaml):
+Deploys 3–20 replicas with Horizontal Pod Autoscaling (HPA), PodDisruptionBudget (PDB), Ingress with TLS 1.3, and zero-downtime rolling updates:
 ```bash
 kubectl apply -f k8s/configmap.yaml
+kubectl apply -f k8s/pdb.yaml
 kubectl apply -f k8s/deployment.yaml
+kubectl apply -f k8s/ingress.yaml
+kubectl rollout status deployment/hs-payment-engine -n payments
 ```
 
 ### Quickstart C: Bare-Metal / Serverless (Cloud Run / AWS ECS)
@@ -129,7 +139,7 @@ npm run start:prod
 ```
 
 ### Production Health Probes
-- **Liveness:** `GET /health/live` (process uptime)
+- **Liveness:** `GET /health/live` (process uptime & PID liveness)
 - **Readiness:** `GET /health/ready` (active PostgreSQL + Redis connectivity check)
 - **Interactive Swagger Docs:** `GET /docs` (OpenAPI 3.0 specification)
 

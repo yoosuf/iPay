@@ -2,7 +2,7 @@
 
 Welcome to the specification and architecture suite for **HS Payment Services** (`hs_payment_engine`).
 
-## 11-Document Specification Suite
+## 12-Document Specification Suite
 
 | # | Document | Purpose & Key Topics |
 |---|---|---|
@@ -17,6 +17,7 @@ Welcome to the specification and architecture suite for **HS Payment Services** 
 | **09** | [09_MARKETPLACES_SPLIT_PAYMENTS_AND_PAYOUTS.md](09_MARKETPLACES_SPLIT_PAYMENTS_AND_PAYOUTS.md) | Multi-party split payments, platform take-rates, creator/vendor wallets, and global disbursements (ACH, SEPA, Crypto). |
 | **10** | [10_DISPUTES_FRAUD_PREVENTION_AND_CHARGEBACKS.md](10_DISPUTES_FRAUD_PREVENTION_AND_CHARGEBACKS.md) | Multi-tier fraud defense, dynamic 3DS2 liability shift, Ethoca/Verifi pre-chargeback alerts, and dispute representment. |
 | **11** | [11_GATEWAY_INTEGRATION_AND_PAYMENT_SETUP_GUIDE.md](11_GATEWAY_INTEGRATION_AND_PAYMENT_SETUP_GUIDE.md) | Step-by-step developer guide for adding new gateway adapters, merchant onboarding, credentials, SAQ-A tokenization, and testing runbook. |
+| **12** | [12_PRODUCTION_ROLLOUT_AND_OPERATIONS_RUNBOOK.md](12_PRODUCTION_ROLLOUT_AND_OPERATIONS_RUNBOOK.md) | Zero-downtime deployment, Kubernetes manifests, secrets provisioning, Prometheus metrics, and emergency incident procedures. |
 
 ---
 
