@@ -68,6 +68,7 @@ export interface CardDetailsInput {
 }
 
 export interface GatewaySaleRequest extends GatewayBaseRequest {
+  merchantAccountCode?: string;
   channel: PaymentChannel;
   paymentToken?: string;
   cardDetails?: CardDetailsInput;

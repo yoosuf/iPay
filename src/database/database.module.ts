@@ -5,6 +5,10 @@ import { TenantEntity } from './entities/tenant.entity';
 import { MerchantAccountEntity } from './entities/merchant-account.entity';
 import { PaymentTransactionEntity } from './entities/payment-transaction.entity';
 import { CascadeAttemptEntity } from './entities/cascade-attempt.entity';
+import { LedgerAccountEntity } from '../modules/ledger/entities/ledger-account.entity';
+import { LedgerEntryEntity } from '../modules/ledger/entities/ledger-entry.entity';
+import { SubscriptionEntity } from '../modules/subscriptions/entities/subscription.entity';
+import { DisputeEntity } from '../modules/disputes/entities/dispute.entity';
 import { SeedService } from './seed.service';
 
 @Module({
@@ -23,6 +27,10 @@ import { SeedService } from './seed.service';
           MerchantAccountEntity,
           PaymentTransactionEntity,
           CascadeAttemptEntity,
+          LedgerAccountEntity,
+          LedgerEntryEntity,
+          SubscriptionEntity,
+          DisputeEntity,
         ],
         synchronize: true, // Auto-schema sync in development / container
         logging: false,
@@ -33,6 +41,10 @@ import { SeedService } from './seed.service';
       MerchantAccountEntity,
       PaymentTransactionEntity,
       CascadeAttemptEntity,
+      LedgerAccountEntity,
+      LedgerEntryEntity,
+      SubscriptionEntity,
+      DisputeEntity,
     ]),
   ],
   providers: [SeedService],

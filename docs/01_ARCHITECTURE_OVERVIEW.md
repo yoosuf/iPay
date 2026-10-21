@@ -1,159 +1,154 @@
-# 01 — Architecture Overview
+# 01 — Architecture Overview: Enterprise Modular Monolith
 
-## 1. Architectural Philosophy: Universal Hexagonal (Ports & Adapters)
+## 1. Architectural Philosophy: Enterprise Modular Monolith
 
-The Universal Payment Service is structured around **Clean / Hexagonal Architecture** principles. The domain model and business rules (payment orchestration, smart routing, cascading fallbacks, state machines) remain strictly isolated from external infrastructure dependencies (specific payment gateways, relational databases, caching systems, HTTP transports, and consuming client applications).
+**HS Payment Services** (`hs_payment_engine`) is architected as an **Enterprise-Grade Modular Monolith** adhering to Domain-Driven Design (DDD) and Hexagonal Architecture (Ports & Adapters) principles.
+
+### Why an Enterprise Modular Monolith?
+In hyper-critical financial systems (payment processing, double-entry ledgering, commission splits, and recurring billing), premature distributed microservices introduce severe hazards: distributed transaction failures, network latency hops, split-brain race conditions, and heavy operational overhead.
+
+The Modular Monolith provides:
+1. **Single Deployment Unit**: One CI/CD artifact, unified Docker container, zero inter-service network latency, and shared PostgreSQL connection pools.
+2. **Strict Module Encapsulation**: Each domain module is an isolated bounded context. Modules communicate exclusively through **Public Service Contracts** or in-process **Domain Events**. Reaching into another module's private database entities or internal classes is forbidden.
+3. **Seamless Microservice Extraction Path**: If throughput demands scale independently (e.g. high-volume Webhooks or Smart Routing), any module can be extracted into an independent microservice with zero business logic rewrites by replacing the in-process `EventEmitter2` with an external broker (Kafka, RabbitMQ, or Google Cloud Pub/Sub).
 
 ```mermaid
 graph TD
-    subgraph DrivingAdapters["Driving Adapters (Inbound / Universal Clients)"]
-        HTTP["Universal REST API Controllers (/api/v1/payments/*)"]
-        WH["Inbound PSP Webhook Ingestion Listeners"]
-        SESSION["Hosted Checkout & Ephemeral Widget Tokens"]
-        HEALTH["Health, Telemetry & Prometheus Probes"]
+    subgraph DrivingAdapters["Driving Adapters (Inbound / Client Layer)"]
+        HTTP["REST API Controllers (/api/v1/*)"]
+        WH_IN["Inbound Webhook Listeners (Raw HMAC)"]
+        HEALTH["Readiness & Liveness Probes (/health/*)"]
+        SWAGGER["OpenAPI 3.0 Documentation (/docs)"]
     end
 
-    subgraph Ports["Application Boundary (Ports)"]
-        IPayUseCase["Payment Use Cases (Sale, Auth, Capture, Void)"]
-        IRouteUseCase["Smart Routing & Cascading Engine"]
-        IRefundUseCase["Refund & Reversal Use Cases"]
-        ITokenUseCase["Card Tokenization & Stored Payment Methods"]
-        IGatewayPort["Unified Gateway Port (IPaymentGatewayAdapter)"]
-        IRepoPort["Persistence Port (Multi-Tenant Repositories)"]
-        IEventPort["Event Dispatcher Port (BullMQ Outbound Notifier)"]
-    end
-
-    subgraph DomainCore["Domain Core (Pure Business Logic)"]
-        TX["Transaction Aggregate & Lifecycle FSM"]
-        RULE["Dynamic Routing & BIN Rules Engine"]
-        CASCADE["Multi-Acquirer Cascading State Machine"]
-        BREAKER["Acquirer Circuit Breakers & Health Matrix"]
-        VAL["Payment Value Objects & Data Validators"]
-    end
-
-    subgraph DrivenAdapters["Driven Adapters (Outbound / Infrastructure)"]
-        ACQ["Card Acquirers (Checkout, Nuvei, Stripe, CCBill, Segpay, Till)"]
-        APM["Local Instant Rails (Pix, UPI, iDEAL, SEPA)"]
-        CRYPTO["Web3 / Crypto Rails (USDT TRC20/Polygon, USDC)"]
-        SQL["Relational DB (PostgreSQL 16 Multi-Tenant)"]
-        REDIS["Redis 7 (Redlock Mutex, Idempotency Cache, Circuit Breaker)"]
-        BULL["BullMQ (Reliable Webhook & Outbound Retry Workers)"]
-    end
-
-    DrivingAdapters --> Ports
-    Ports --> DomainCore
-    DomainCore --> Ports
-    Ports --> DrivenAdapters
-```
-
-### Architectural Boundaries
-1. **Domain Core (`src/modules/payments/domain`):**
-   - Pure domain models (`PaymentTransaction`, `RefundTransaction`, `StoredPaymentMethod`, `RoutingRule`).
-   - Finite State Machines for transaction lifecycle transitions and cascading decisions.
-   - Zero framework, ORM, or PSP-specific imports.
-2. **Application Services (`src/modules/payments/application`):**
-   - Orchestrates use cases (`ProcessSaleUseCase`, `SmartRoutingUseCase`, `ProcessRefundUseCase`, `TokenizeCardUseCase`).
-   - Handles distributed transaction locking via Redis Redlock before invoking gateways.
-   - Enforces distributed idempotency via `IdempotencyInterceptor`.
-3. **Infrastructure & Adapters (`src/modules/gateways` & `src/infrastructure`):**
-   - Implementations of `IPaymentGatewayAdapter` for global acquirers, high-risk/creator processors, local APMs, and crypto rails.
-   - Multi-tenant persistence repositories using TypeORM / Prisma with automatic tenant scoping.
-   - Redis-backed distributed locks and BullMQ asynchronous queues.
-
----
-
-## 2. Technology Stack Selection
-
-| Component | Selected Technology | Justification |
-|---|---|---|
-| **Runtime & Language** | Node.js 20+ LTS, TypeScript 5.x | Strict type safety, high I/O throughput, active enterprise ecosystem. |
-| **Framework** | NestJS 10.x | Enterprise modularity, native dependency injection, decorators, robust testability. |
-| **HTTP Layer** | Express (or Fastify adapter) | High throughput, standard middleware compatibility. |
-| **Database ORM** | TypeORM or Prisma | Declarative schema management, robust migration tooling, connection pooling. |
-| **Primary Database** | PostgreSQL 16 (or MySQL 8) | ACID compliance, transactional integrity, JSONB support for gateway payload audit logs. |
-| **Caching & Locking** | Redis 7.x (IORedis / Redlock) | Millisecond-level distributed locks for idempotency and transaction concurrency control. |
-| **Job Queue** | BullMQ | Redis-backed distributed queues for reliable outbound callback retries and background polling. |
-| **Validation & Serialization** | `class-validator` & `class-transformer` | Strict DTO validation and declarative schema sanitization. |
-| **API Documentation** | `@nestjs/swagger` | Code-first OpenAPI 3.0 specification auto-generation. |
-| **Logging & Telemetry** | `nestjs-pino` | High-performance JSON structured logging with request correlation IDs (`x-correlation-id`). |
-
----
-
-## 3. Universal High-Level Component Topology
-
-```mermaid
-flowchart LR
-    subgraph Consumers["Any Consuming Application"]
-        App1["SaaS Platform"]
-        App2["Creator / Fan App"]
-        App3["E-Commerce / Store"]
-        App4["POS Retail Terminal"]
-    end
-
-    subgraph Edge["Ingress & Edge"]
-        ALB["Load Balancer / Cloud Ingress"]
-    end
-
-    subgraph NestApp["NestJS Payment Engine (Containerized Microservice)"]
-        direction TB
-        subgraph Modules["NestJS Modules"]
-            AuthMod["Auth & Tenant Scoping"]
-            RouteMod["Smart Routing & Cascading"]
-            PayMod["Payment Orchestration Core"]
-            GatewayMod["Pluggable PSP Adapters"]
-            WebhookMod["Webhook Verification Engine"]
-            QueueMod["BullMQ Async Dispatcher"]
+    subgraph ModularMonolith["HS Payment Engine — Modular Monolith Kernel"]
+        subgraph TenancyContext["1. Tenancy & Security Context"]
+            ALS["AsyncLocalStorage Tenant Scoping"]
+            AUTH["API Key & Credentials Guard"]
         end
+
+        subgraph PaymentContext["2. Payments & Orchestration Context"]
+            CHARGE["Charges Controller & FSM"]
+            IDEMP["Distributed Redlock Idempotency"]
+        end
+
+        subgraph RoutingContext["3. Smart Routing & Cascade Context"]
+            BIN["BIN Lookup & Intelligence"]
+            RULES["Least-Cost Geo Rules Engine"]
+            CASCADE["Multi-Acquirer Cascading Orchestrator"]
+            CIRCUIT["Acquirer Circuit Breakers"]
+        end
+
+        subgraph GatewayContext["4. Gateways & PSP Adapter Context"]
+            FACTORY["Payment Gateway Factory (Dynamic Registry)"]
+            STRIPE["Stripe Adapter"]
+            PAYPAL["PayPal Adapter"]
+            CKO["Checkout.com Adapter"]
+            NUVEI["Nuvei Adapter"]
+            CCBILL["CCBill High-Conversion Adapter"]
+            APM["Pix / APM Rails"]
+            CRYPTO["Crypto Rails (USDT/USDC)"]
+            DYNAMIC["Dynamic Runtime PSPs"]
+        end
+
+        subgraph LedgerContext["5. Ledger & Commission Context"]
+            DOUBLE_ENTRY["Double-Entry General Ledger"]
+            COMMISSION["80/20 OnlyFans Commission Engine"]
+            PAYOUTS["Creator Mass Payout Rails"]
+        end
+
+        subgraph SubscriptionsContext["6. Subscriptions & Billing Context"]
+            RECURRING["Recurring Plans & Schedules"]
+            DUNNING["Smart Dunning Engine (Soft Decline Retries)"]
+        end
+
+        subgraph DisputesContext["7. Disputes & Risk Context"]
+            PRE_ALERT["Ethoca / Verifi Alert Deflection"]
+            SHIFT3DS["3DS2 Dynamic Liability Shift"]
+            REPRESENT["Dispute Evidence Representment"]
+        end
+
+        subgraph WebhooksContext["8. Webhooks & Notification Context"]
+            HMAC["Raw HMAC Cryptographic Verification"]
+            OUTBOUND["Reliable Outbound Event Dispatcher"]
+        end
+
+        EVENT_BUS(("In-Process Domain Event Bus (EventEmitter2)"))
     end
 
-    subgraph DataTier["Data & Cache Tier"]
-        Redis[(Redis Cluster)]
-        DB[(Primary PostgreSQL)]
+    subgraph DataStorage["Enterprise Data & Cache Tier"]
+        DB[(PostgreSQL 16 Multi-Tenant ACID Storage)]
+        REDIS[(Redis 7 Redlock & Idempotency Cache)]
     end
 
-    subgraph PSPs["Global Payment Rails"]
-        GlobalAcq["Card Acquirers (Stripe, Checkout, Nuvei)"]
-        HighRiskAcq["High-Conversion / Creator Acquirers (CCBill, Segpay)"]
-        LocalAPM["Instant Local Rails (Pix, UPI, iDEAL)"]
-        CryptoRails["Crypto Rails (USDT, USDC)"]
-    end
+    DrivingAdapters --> PaymentContext
+    DrivingAdapters --> SubscriptionsContext
+    DrivingAdapters --> LedgerContext
+    DrivingAdapters --> DisputesContext
+    DrivingAdapters --> WebhooksContext
 
-    Consumers -->|HTTPS REST API| ALB
-    ALB --> NestApp
-    NestApp <--> Redis
-    NestApp <--> DB
-    GatewayMod --> GlobalAcq
-    GatewayMod --> HighRiskAcq
-    GatewayMod --> LocalAPM
-    GatewayMod --> CryptoRails
+    PaymentContext --> RoutingContext
+    RoutingContext --> GatewayContext
+
+    PaymentContext -.->|emits payment.captured| EVENT_BUS
+    PaymentContext -.->|emits payment.declined| EVENT_BUS
+    SubscriptionsContext -.->|emits subscription.billed| EVENT_BUS
+    DisputesContext -.->|emits dispute.opened| EVENT_BUS
+
+    EVENT_BUS -.->|listens| LedgerContext
+    EVENT_BUS -.->|listens| WebhooksContext
+
+    TenancyContext --- ModularMonolith
+    ModularMonolith <--> DB
+    ModularMonolith <--> REDIS
 ```
 
 ---
 
-## 4. Universal Payment Execution Lifecycles
+## 2. Bounded Contexts & Module Boundary Matrix
 
-### A. Synchronous Flow (e.g. Card-Present Device Pay / 1-Click Saved Token Pay)
-1. **Client Application** initiates request with `Idempotency-Key` and `Authorization: Bearer <token>` or `X-API-Key`.
-2. **AuthGuard** validates credentials and populates `AsyncLocalStorage` with `tenantId` and `merchantAccountId`.
-3. **IdempotencyInterceptor** claims distributed lock in Redis:
-   - If response cached: returns exact stored response with `X-Idempotency-Replay: true`.
-   - If concurrent call in-flight: returns `409 Conflict`.
-   - If new: acquires 10-second Redlock mutex.
-4. **SmartRoutingService** evaluates card BIN, currency, amount, risk tier, and acquirer health:
-   - Selects optimal primary acquirer and builds fallback cascade chain.
-5. **PaymentService** persists `PaymentTransaction` record in `PENDING` state.
-6. **GatewayAdapter** sends payload to primary acquirer.
-7. **Cascading Handler:**
-   - If primary succeeds: transaction updates to `CAPTURED`.
-   - If primary returns soft decline: instantly cascades to secondary acquirer in the fallback chain.
-   - If hard decline: marks transaction `FAILED` and halts cascade.
-8. Lock released, audit log persisted, normalized RFC 7807 response returned to client.
+| Module | Core Responsibility | Public API / Contracts | Emitted Domain Events | Subscribed Domain Events |
+| :--- | :--- | :--- | :--- | :--- |
+| **`TenancyModule`** | Tenant isolation, merchant account registry, `AsyncLocalStorage` context propagation, AES-256-GCM. | `TenancyService`, `TenancyContextService` | None | None |
+| **`PaymentsModule`** | Payment charges, auth/capture, voids, refunds, distributed idempotency, lifecycle FSM. | `ChargesController`, `PaymentTransactionEntity` | `payment.captured`, `payment.declined`, `payment.refunded` | None |
+| **`RoutingModule`** | BIN lookup, card brand detection, dynamic acquirer routing, circuit breakers, auto-cascades. | `CascadingOrchestratorService`, `SmartRoutingService` | None | None |
+| **`GatewaysModule`** | Pluggable PSP drivers (`IPaymentGatewayAdapter`), dynamic provider registration, normalized errors. | `PaymentGatewayFactory`, adapters | None | None |
+| **`LedgerModule`** | Double-entry accounting, 80/20 platform commission splits, creator wallet balances, payouts. | `LedgerService`, `LedgerController` | `payout.disbursed` | `payment.captured`, `payment.refunded` |
+| **`SubscriptionsModule`** | Recurring billing schedules, subscription plans, grace periods, dunning retry schedules. | `SubscriptionsService`, `SubscriptionsController` | `subscription.billed` | None |
+| **`DisputesModule`** | Ethoca/Verifi pre-chargeback alerts, 3DS2 liability shift tracking, arbitration evidence. | `DisputesService`, `DisputesController` | `dispute.opened` | None |
+| **`WebhooksModule`** | Inbound raw body HMAC signature verification, replay protection, outbound webhooks. | `WebhooksService`, `WebhooksController` | None | `payment.captured`, `payment.declined`, `dispute.opened` |
 
-### B. Asynchronous Flow (e.g. Hosted Web Checkout / QR / APMs / Crypto)
-1. **Client Application** initializes checkout session (`POST /api/v1/payments/checkout/sessions`).
-2. **PaymentService** provisions checkout session, binds smart routing options, and returns hosted URL or signed client token.
-3. **Consumer** completes checkout via hosted fields, bank redirect (Pix/iDEAL), or crypto wallet transfer.
-4. PSP/blockchain pushes **Inbound Webhook** to `POST /api/v1/webhooks/:gatewayCode`.
-5. **WebhookController** verifies cryptographic HMAC-SHA256 signature against raw body Buffer.
-6. Event is deduplicated and pushed to BullMQ queue.
-7. Worker updates `PaymentTransaction` to `CAPTURED` and dispatches signed outbound callback to the client application's registered webhook URL.
+---
+
+## 3. Decoupled In-Process Communication
+
+In our Modular Monolith, modules do not import each other's private services or entities unless explicitly exposed as a public API:
+1. **Synchronous Core Flow**: `PaymentsModule` $\to$ `RoutingModule` $\to$ `GatewaysModule` executes synchronously within the request lifecycle to capture funds and cascade across acquirers in sub-second latency.
+2. **Asynchronous Side-Effects via Domain Events**: When payment funds are captured, `CascadingOrchestratorService` emits `PaymentCapturedEvent`.
+   - `PaymentLedgerListener` receives `PaymentCapturedEvent` and commits balanced double-entry ledger entries ($80 creator credit, $20 platform credit, $100 gateway clearing debit).
+   - `WebhookDispatchListener` receives `PaymentCapturedEvent` and schedules an outbound webhook to the merchant application.
+   - **Zero Circular Dependencies**: `PaymentsModule` does not know `LedgerModule` exists.
+
+---
+
+## 4. Financial Consistency & Double-Entry Integrity
+
+The Modular Monolith enforces absolute financial integrity:
+- **No Floating Balances**: Balances are calculated by summing immutable debit and credit entries.
+- **Atomic Double-Entry**: Every transaction record creates matching debits and credits:
+  $$\sum \text{Debits} = \sum \text{Credits}$$
+- **PostgreSQL ACID Transactions**: All journal updates execute inside `dataSource.transaction()` locks, guaranteeing that a balance can never be credited without a corresponding debit.
+
+---
+
+## 5. Technology Stack Summary
+
+| Layer | Technology | Role |
+| :--- | :--- | :--- |
+| **Monolith Runtime** | NestJS 10.x, Node.js 20+ LTS, TypeScript 5.4 | Enterprise modularity, DI, strict typing |
+| **Event Bus** | `@nestjs/event-emitter` (EventEmitter2) | Decoupled in-process asynchronous domain events |
+| **Primary Database** | PostgreSQL 16 (TypeORM 0.3) | ACID transactional multi-tenant storage |
+| **Distributed Caching & Locks** | Redis 7.x (IORedis, Redlock) | Concurrency lock, 24h idempotency replay cache |
+| **Security & Auditing** | AES-256-GCM, HMAC-SHA256, RFC 7807 | PCI-DSS SAQ-A compliance, standard errors |
+| **Observability** | Pino JSON logging, Swagger OpenAPI 3.0 | Structured logging, real-time documentation |
+| **Container & Cloud** | Docker Multi-stage, Kubernetes (HPA, RollingUpdate) | Cloud-agnostic high availability (AWS, GCP, Azure) |

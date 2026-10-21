@@ -5,65 +5,40 @@
 The codebase follows NestJS modular architecture with domain-driven boundaries, structured to power any consuming application:
 
 ```text
-ox_payment_service/
-├── .github/
-│   └── workflows/ci.yml           # GitHub Actions CI/CD test & build pipeline
+hs_payment_services/
 ├── docker/
 │   ├── Dockerfile                 # Multi-stage production container
-│   └── docker-compose.yml         # Local Postgres 16 + Redis 7 stack
-├── docs/                          # Comprehensive AI Architecture Specifications
+│   └── docker-compose.yml         # Local Postgres 16 + Redis 7 + App stack
+├── docs/                          # Comprehensive 10-Specification Suite
+├── k8s/                           # Production Kubernetes manifests (Deployment, HPA, ConfigMap)
 ├── scripts/
 │   └── setup-agentic-worktrees.sh # Git worktree setup for parallel agent development
 ├── src/
-│   ├── app.module.ts              # Root composition module
-│   ├── main.ts                    # Bootstrap entrypoint (Fastify/Express, Swagger, RawBody)
+│   ├── app.module.ts              # Root modular monolith composition
+│   ├── main.ts                    # Bootstrap entrypoint (Swagger, RFC 7807, Shutdown hooks)
 │   │
-│   ├── common/                    # Shared cross-cutting concerns
-│   │   ├── constants/             # Standard error codes, currencies, channels
-│   │   ├── decorators/            # @CurrentUser(), @TenantContext()
-│   │   ├── filters/               # HttpExceptionFilter (RFC 7807 Problem Details)
-│   │   ├── guards/                # ApiKeyGuard, JwtAuthGuard, WebhookSignatureGuard
-│   │   ├── interceptors/          # IdempotencyInterceptor, PinoLoggingInterceptor
-│   │   ├── middleware/            # RawBodyMiddleware (for webhook signature checks)
-│   │   └── utils/                 # AES-256-GCM encryption helpers
+│   ├── common/                    # Cross-cutting enterprise infrastructure
+│   │   ├── events/                # Domain event contracts (PaymentCaptured, DisputeOpened, etc.)
+│   │   ├── filters/               # RFC 7807 GlobalHttpExceptionFilter
+│   │   ├── interceptors/          # Distributed Redlock IdempotencyInterceptor
+│   │   └── redis/                 # IORedis client & Redlock distributed mutex
 │   │
-│   ├── config/                    # Environment & configuration validation (Joi/Zod)
-│   │   ├── app.config.ts
-│   │   ├── database.config.ts
-│   │   └── redis.config.ts
+│   ├── database/                  # Enterprise multi-tenant persistence
+│   │   ├── entities/              # Tenant, MerchantAccount, Transaction, CascadeAttempt
+│   │   ├── database.module.ts     # TypeOrmModule dynamic root configuration
+│   │   └── seed.service.ts        # Bootstrap tenant & merchant account seeding
 │   │
-│   ├── database/                  # ORM entities, migrations, and seeds
-│   │   ├── entities/              # Tenant, Merchant, Transaction, RoutingRule, etc.
-│   │   ├── migrations/            # Version-controlled TypeORM migrations
-│   │   └── data-source.ts         # TypeORM CLI DataSource configuration
+│   ├── health/                    # Dual health probes (/health/live, /health/ready)
 │   │
-│   └── modules/                   # Feature modules
-│       ├── auth/                  # API Key & OAuth2 client credential resolution
-│       ├── tenants/               # Tenant, Merchant, MerchantAccount management
-│       ├── routing/               # Smart Routing & Cascading Engine
-│       │   ├── bin-lookup.service.ts
-│       │   ├── smart-routing.service.ts
-│       │   ├── cascading-orchestrator.service.ts
-│       │   └── circuit-breaker.service.ts
-│       ├── payments/              # Core Payment Orchestration & State Machine
-│       │   ├── domain/            # Pure domain models (Transaction, Refund, Token)
-│       │   ├── application/       # Use cases (ProcessCharge, ProcessRefund, Capture)
-│       │   ├── dto/               # Strict class-validator DTOs
-│       │   └── controllers/       # ChargesController, TerminalsController, TokensController
-│       ├── gateways/              # Pluggable PSP Adapters
-│       │   ├── interfaces/        # IPaymentGatewayAdapter, Gateway DTOs
-│       │   ├── factory/           # PaymentGatewayFactory
-│       │   └── adapters/
-│       │       ├── stripe/        # Stripe adapter
-│       │       ├── checkout/      # Checkout.com adapter
-│       │       ├── nuvei/         # Nuvei global adapter
-│       │       ├── ccbill/        # CCBill high-conversion adapter
-│       │       ├── till/          # Till Payments POS adapter
-│       │       ├── pix/           # Pix instant rail adapter
-│       │       ├── crypto/        # USDT/USDC stablecoin rail adapter
-│       │       └── mock/          # Deterministic mock adapter for tests
-│       ├── webhooks/              # Inbound PSP Webhook receiver & validator
-│       └── queues/                # BullMQ background workers (Outbound callbacks)
+│   └── modules/                   # Enterprise Modular Monolith Bounded Contexts
+│       ├── tenancy/               # AsyncLocalStorage request tenant isolation
+│       ├── gateways/              # Pluggable PSP Adapters & dynamic registry
+│       ├── routing/               # Smart Routing, BIN intelligence & auto-cascade
+│       ├── payments/              # Universal charges & payment orchestration
+│       ├── ledger/                # Double-entry accounting & 80/20 OnlyFans commission engine
+│       ├── subscriptions/         # Recurring billing, plans & smart dunning
+│       ├── disputes/              # Ethoca/Verifi pre-chargeback alerts & 3DS2 shift
+│       └── webhooks/              # Raw HMAC verification & outbound event dispatchers
 └── test/
     ├── unit/                      # Fast unit tests (>90% domain coverage)
     ├── integration/               # Redis Redlock, circuit breaker, encryption tests

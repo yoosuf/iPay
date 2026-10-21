@@ -1,6 +1,7 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { SmartRoutingService } from './smart-routing.service';
 import { CircuitBreakerService } from './circuit-breaker.service';
 import { PaymentGatewayFactory } from '../gateways/factory/payment-gateway.factory';
@@ -10,6 +11,7 @@ import {
 } from '../gateways/interfaces/payment-gateway-adapter.interface';
 import { PaymentTransactionEntity } from '../../database/entities/payment-transaction.entity';
 import { CascadeAttemptEntity } from '../../database/entities/cascade-attempt.entity';
+import { PaymentCapturedEvent, PaymentDeclinedEvent } from '../../common/events/domain-events';
 
 export interface CascadeAuditRecord {
   attemptNumber: number;
@@ -62,6 +64,8 @@ export class CascadingOrchestratorService {
     @Optional()
     @InjectRepository(CascadeAttemptEntity)
     private readonly cascadeRepo?: Repository<CascadeAttemptEntity>,
+    @Optional()
+    private readonly eventEmitter?: EventEmitter2,
   ) {}
 
   async executeCharge(request: GatewaySaleRequest): Promise<OrchestratedPaymentResponse> {
@@ -181,6 +185,47 @@ export class CascadingOrchestratorService {
         );
       } catch (dbErr) {
         this.logger.error(`Database persistence failed: ${(dbErr as Error).message}`);
+      }
+    }
+
+    // Emit Domain Events across Modular Monolith bounded contexts
+    if (this.eventEmitter) {
+      if (isSuccess) {
+        this.eventEmitter.emit(
+          PaymentCapturedEvent.EVENT_NAME,
+          new PaymentCapturedEvent(
+            '00000000-0000-0000-0000-000000000001',
+            request.merchantAccountCode || 'MA_GLOBAL_01',
+            request.transactionReference,
+            request.amount,
+            request.currency,
+            finalGateway,
+            lastResult?.gatewayTransactionId || '',
+            request.channel,
+            request.customerEmail,
+            {
+              ...request.metadata,
+              merchantAccountCode: request.merchantAccountCode || 'MA_GLOBAL_01',
+              wasCascaded,
+              finalGateway,
+            },
+          ),
+        );
+      } else {
+        this.eventEmitter.emit(
+          PaymentDeclinedEvent.EVENT_NAME,
+          new PaymentDeclinedEvent(
+            '00000000-0000-0000-0000-000000000001',
+            request.merchantAccountCode || 'MA_GLOBAL_01',
+            request.transactionReference,
+            request.amount,
+            request.currency,
+            plan.primaryGatewayCode,
+            auditLog.length,
+            lastResult?.normalizedErrorCode,
+            lastResult?.rawResponseMessage,
+          ),
+        );
       }
     }
 

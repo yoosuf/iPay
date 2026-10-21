@@ -45,6 +45,7 @@ export class ChargesController {
     }
 
     const result = await this.cascadingOrchestrator.executeCharge({
+      merchantAccountCode: dto.merchantAccountCode,
       transactionReference: dto.transactionReference,
       amount: dto.amount,
       currency: dto.currency,
