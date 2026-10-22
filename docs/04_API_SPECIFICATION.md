@@ -17,21 +17,21 @@
 | Method | Path | Description |
 |---|---|---|
 | `POST` | `/api/v1/payments/charges` | Primary omni-channel charge endpoint with Smart Routing & automatic Multi-Acquirer Cascading |
-| `GET` | `/api/v1/payments/charges/:reference` | Query real-time status, cascade history, and acquirer receipt |
 
 ### B. Hosted Web Checkout & Ephemeral Sessions
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/api/v1/payments/checkout/sessions` | Initialize a hosted web pay / QR / APM checkout session |
-| `GET` | `/api/v1/payments/checkout/sessions/:sessionId` | Retrieve checkout session status, customer selection, and outcome |
-| `POST` | `/api/v1/payments/checkout/sessions/:sessionId/expire` | Manually expire an open session |
+| `POST` | `/api/v1/checkout/sessions` | Initialize a hosted web pay / QR / APM checkout session |
+| `GET`  | `/api/v1/checkout/sessions/:sessionId` | Retrieve checkout session status, customer selection, and outcome |
+| `POST` | `/api/v1/checkout/sessions/:sessionId/expire` | Manually expire an open checkout session |
 
 ### C. Tokenized / Saved Card & 1-Click Payments (SaaS & Fans)
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/api/v1/payments/tokens/register` | Save a customer payment method and receive a reusable token |
-| `POST` | `/api/v1/payments/tokens/sale` | 1-click charge a saved customer payment token |
-| `DELETE`| `/api/v1/payments/tokens/:tokenId` | Revoke a saved customer payment token |
+| `POST`   | `/api/v1/payments/tokens/register` | Save a customer payment method and receive a reusable token (SAQ-A) |
+| `POST`   | `/api/v1/payments/tokens/sale` | 1-click charge a saved customer payment token |
+| `GET`    | `/api/v1/payments/tokens/customer/:customerReference` | List all saved payment methods and masked cards for customer |
+| `DELETE` | `/api/v1/payments/tokens/:tokenId` | Permanently revoke a saved customer payment token |
 
 ### D. Card-Present Retail & Terminals (POS)
 | Method | Path | Description |
@@ -44,15 +44,10 @@
 | Method | Path | Description |
 |---|---|---|
 | `POST` | `/api/v1/payments/refunds` | Process a full or partial refund against an existing transaction |
-| `GET` | `/api/v1/payments/refunds/:refundReference` | Retrieve status and breakdown of a refund |
-| `POST` | `/api/v1/payments/charges/:reference/void` | Cancel an uncaptured authorization |
+| `GET`  | `/api/v1/payments/refunds/:refundReference` | Retrieve status and breakdown of a refund |
+| `POST` | `/api/v1/payments/void` | Cancel an uncaptured authorization before settlement |
 
-### F. Inbound Gateway Webhooks
-| Method | Path | Description |
-|---|---|---|
-| `POST` | `/api/v1/webhooks/:gatewayCode` | Ingest and verify inbound webhooks from any external PSP |
-
-### G. Digital Wallets (Apple Pay & Google Pay)
+### F. Digital Wallets (Apple Pay & Google Pay)
 | Method | Path | Description |
 |---|---|---|
 | `POST` | `/api/v1/payments/wallets/apple-pay/validate-merchant` | Validates Apple Pay merchant session via Apple validation servers (mTLS) |
@@ -60,13 +55,48 @@
 | `GET`  | `/api/v1/payments/wallets/google-pay/config` | Retrieves Google Pay `PaymentsClient` tokenization specs, environment, and config |
 | `POST` | `/api/v1/payments/wallets/charge` | Dedicated high-conversion Apple Pay & Google Pay charge endpoint with smart routing & cascading |
 
-### H. Database-Level Gateway Providers & Credentials Management
+### G. Database-Level Gateway Providers & Credentials Management (AES-256-GCM)
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/api/v1/gateways/configs` | Securely stores and encrypts provider API keys, merchant IDs, and wallet certs in PostgreSQL (AES-256-GCM) |
-| `GET`  | `/api/v1/gateways/configs/:merchantCode` | Lists active provider configurations for a merchant (secrets masked) |
-| `GET`  | `/api/v1/gateways/configs/:merchantCode/:gatewayCode/public` | Retrieves public configuration for frontend checkout SDKs |
-| `DELETE`| `/api/v1/gateways/configs/:merchantCode/:gatewayCode` | Disables a gateway provider for a merchant |
+| `POST`   | `/api/v1/gateways/configs` | Securely stores and encrypts provider API keys, merchant IDs, and wallet certs in PostgreSQL (AES-256-GCM) |
+| `GET`    | `/api/v1/gateways/configs/:merchantCode` | Lists active provider configurations for a merchant (secrets masked) |
+| `GET`    | `/api/v1/gateways/configs/:merchantCode/:gatewayCode/public` | Retrieves public configuration for frontend checkout SDKs |
+| `DELETE` | `/api/v1/gateways/configs/:merchantCode/:gatewayCode` | Disables a gateway provider for a merchant |
+
+### H. Subscriptions & Recurring Billing Engine
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/api/v1/subscriptions` | Create recurring subscription with tokenized payment method and automated dunning |
+| `GET`  | `/api/v1/subscriptions/:id` | Retrieve subscription details, current status, and next billing date |
+| `POST` | `/api/v1/subscriptions/:id/bill-now` | Manually trigger a subscription billing/renewal cycle |
+| `POST` | `/api/v1/subscriptions/:id/cancel` | Cancel an active subscription |
+
+### I. Double-Entry General Ledger, Commissions & Payouts
+| Method | Path | Description |
+|---|---|---|
+| `GET`  | `/api/v1/ledger/accounts/:accountCode/balance` | Query real-time ledger balance and available payout funds for a creator or platform account |
+| `POST` | `/api/v1/ledger/accounts/:accountCode/payouts` | Disburse available wallet balance to creator external destination rail (SEPA, LOCAL_BANK, CRYPTO_USDT, PAYPAL) |
+
+### J. Disputes & Pre-Chargeback Defense (Ethoca / Verifi)
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/api/v1/disputes/alerts` | Ingest real-time pre-chargeback alerts from Ethoca/Verifi for automatic deflection refunds |
+| `POST` | `/api/v1/disputes/:id/evidence` | Submit compelling evidence (receipts, IP logs, 3DS tokens) for representment |
+| `GET`  | `/api/v1/disputes/:ref` | Retrieve dispute status, claims, and resolution history by dispute reference |
+
+### K. Inbound Payment Gateway Webhooks
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/api/v1/webhooks/:gatewayCode` | Ingest and verify inbound webhooks from external acquirers (Stripe, Till, Checkout, Nuvei, CCBill, Pix) with raw HMAC |
+| `POST` | `/api/v1/webhooks/inbound/test-verify` | Test endpoint to validate raw payload HMAC cryptographic signature against a shared secret |
+
+### L. Observability, Metrics & Health Probes
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/metrics` | Prometheus telemetry exposition (`Content-Type: text/plain; version=0.0.4; charset=utf-8`) |
+| `GET` | `/health/live` | Kubernetes liveness probe (checks process uptime & PID) |
+| `GET` | `/health/ready` | Kubernetes readiness probe (active PostgreSQL 16 & Redis 7 ping) |
+| `GET` | `/docs` | Interactive OpenAPI 3.0 / Swagger UI documentation |
 
 ---
 
@@ -79,7 +109,7 @@ Suitable for any application: Creator Subscriptions, E-Commerce, SaaS, Digital G
 #### Request Headers
 ```http
 POST /api/v1/payments/charges HTTP/1.1
-Host: api.opuspay.com
+Host: api.hs-payments.com
 Authorization: Bearer eyJhbGciOi...
 Idempotency-Key: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
 X-Correlation-ID: a2c18d34-72e1-4c12-9c12-efb45281e194
@@ -299,7 +329,7 @@ All client or gateway errors return a consistent, standard envelope:
 
 ```json
 {
-  "type": "https://errors.opuspay.com/INSUFFICIENT_FUNDS",
+  "type": "https://errors.hs-payments.com/INSUFFICIENT_FUNDS",
   "title": "Payment Declined",
   "status": 422,
   "detail": "The cardholder account has insufficient funds to complete this transaction.",

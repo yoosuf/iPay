@@ -15,16 +15,11 @@ This architecture enables plug-and-play support for **any payment provider acros
 classDiagram
     class IPaymentGatewayAdapter {
         <<interface>>
-        +gatewayCode: string
-        +authorize(req: GatewayAuthorizeRequest): Promise~GatewayPaymentResult~
-        +capture(req: GatewayCaptureRequest): Promise~GatewayPaymentResult~
+        +gatewayCode: GatewayCode
         +sale(req: GatewaySaleRequest): Promise~GatewayPaymentResult~
         +refund(req: GatewayRefundRequest): Promise~GatewayRefundResult~
-        +void(req: GatewayVoidRequest): Promise~GatewayVoidResult~
-        +tokenize(req: GatewayTokenizeRequest): Promise~GatewayTokenizeResult~
-        +initHostedCheckout(req: GatewayCheckoutInitRequest): Promise~GatewayCheckoutInitResult~
+        +tokenize(req: GatewayBaseRequest): Promise~GatewayPaymentResult~
         +verifyWebhook(headers: Record~string, string~, rawPayload: Buffer, secret: string): boolean
-        +parseWebhookEvent(rawPayload: Buffer): NormalizedWebhookEvent
     }
 
     class StripeGatewayAdapter {
@@ -55,6 +50,10 @@ classDiagram
         +gatewayCode: "CRYPTO"
     }
 
+    class PayPalGatewayAdapter {
+        +gatewayCode: "PAYPAL"
+    }
+
     class MockGatewayAdapter {
         +gatewayCode: "MOCK"
     }
@@ -66,6 +65,7 @@ classDiagram
     IPaymentGatewayAdapter <|.. TillGatewayAdapter
     IPaymentGatewayAdapter <|.. PixGatewayAdapter
     IPaymentGatewayAdapter <|.. CryptoGatewayAdapter
+    IPaymentGatewayAdapter <|.. PayPalGatewayAdapter
     IPaymentGatewayAdapter <|.. MockGatewayAdapter
 ```
 
@@ -165,18 +165,11 @@ export interface GatewayRefundResult {
 }
 
 export interface IPaymentGatewayAdapter {
-  readonly gatewayCode: string;
-
+  readonly gatewayCode: GatewayCode;
   sale(request: GatewaySaleRequest): Promise<GatewayPaymentResult>;
-  authorize?(request: GatewayBaseRequest): Promise<GatewayPaymentResult>;
-  capture?(request: GatewayBaseRequest & { gatewayTransactionId: string }): Promise<GatewayPaymentResult>;
   refund(request: GatewayRefundRequest): Promise<GatewayRefundResult>;
-  void?(request: GatewayBaseRequest & { gatewayTransactionId: string }): Promise<GatewayPaymentResult>;
-  tokenize?(request: GatewayBaseRequest & { cardDetails: unknown }): Promise<GatewayPaymentResult>;
-  initHostedCheckout?(request: GatewaySaleRequest): Promise<GatewayPaymentResult>;
-
-  verifyWebhook(headers: Record<string, string>, rawBody: Buffer, secret: string): boolean;
-  parseWebhookEvent(rawBody: Buffer): NormalizedWebhookEvent;
+  tokenize?(request: GatewayBaseRequest & { cardDetails: CardDetailsInput }): Promise<GatewayPaymentResult>;
+  verifyWebhook?(headers: Record<string, string>, rawBody: Buffer, secret: string): boolean;
 }
 ```
 
@@ -206,20 +199,49 @@ Different gateways return vendor-specific decline codes (e.g. Stripe `do_not_hon
 ```typescript
 @Injectable()
 export class PaymentGatewayFactory {
+  private readonly logger = new Logger(PaymentGatewayFactory.name);
   private readonly adapters = new Map<string, IPaymentGatewayAdapter>();
 
   constructor(
-    @Inject('GATEWAY_ADAPTERS') adapters: IPaymentGatewayAdapter[],
+    mockAdapter: MockGatewayAdapter,
+    stripeAdapter: StripeGatewayAdapter,
+    paypalAdapter: PayPalGatewayAdapter,
+    checkoutAdapter: CheckoutGatewayAdapter,
+    nuveiAdapter: NuveiGatewayAdapter,
+    ccbillAdapter: CCBillGatewayAdapter,
+    pixAdapter: PixGatewayAdapter,
+    cryptoAdapter: CryptoGatewayAdapter,
+    tillAdapter?: TillGatewayAdapter,
   ) {
-    for (const adapter of adapters) {
-      this.adapters.set(adapter.gatewayCode.toUpperCase(), adapter);
+    this.registerAdapter(mockAdapter);
+    this.registerAdapter(stripeAdapter);
+    this.registerAdapter(paypalAdapter);
+    this.registerAdapter(checkoutAdapter);
+    this.registerAdapter(nuveiAdapter);
+    this.registerAdapter(ccbillAdapter);
+    this.registerAdapter(pixAdapter);
+    this.registerAdapter(cryptoAdapter);
+    if (tillAdapter) {
+      this.registerAdapter(tillAdapter);
     }
+  }
+
+  registerAdapter(adapter: IPaymentGatewayAdapter): void {
+    const code = adapter.gatewayCode.toUpperCase();
+    this.adapters.set(code, adapter);
+    this.logger.log(`🔌 Payment Gateway registered: [${code}]`);
+  }
+
+  registerDynamicProvider(gatewayCode: GatewayCode, config: { endpoint?: string; supportedCurrencies?: string[] } = {}): IPaymentGatewayAdapter {
+    const adapter = new DynamicConfigurableGatewayAdapter(gatewayCode, config);
+    this.registerAdapter(adapter);
+    return adapter;
   }
 
   getAdapter(gatewayCode: string): IPaymentGatewayAdapter {
     const adapter = this.adapters.get(gatewayCode.toUpperCase());
     if (!adapter) {
-      throw new UnsupportedGatewayException(`Gateway ${gatewayCode} is not configured or supported.`);
+      throw new BadRequestException(`Payment gateway [${gatewayCode}] is not configured or supported.`);
     }
     return adapter;
   }

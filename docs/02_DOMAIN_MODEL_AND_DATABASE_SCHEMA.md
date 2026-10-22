@@ -82,10 +82,10 @@ erDiagram
         string idempotency_key
         decimal amount
         string currency "ISO 4217 or CRYPTO"
-        string channel "CARD_PRESENT, WEB_PAY, TOKEN_PAY, QR, APM_INSTANT, CRYPTO"
+        string channel "CARD_PRESENT, WEB_PAY, TOKEN_PAY, QR, APM_INSTANT, CRYPTO, DIGITAL_WALLET"
         string gateway_code
         string gateway_transaction_id
-        string status "INITIATED, PENDING, AUTHORIZED, CAPTURED, FAILED, VOIDED, PARTIALLY_REFUNDED, REFUNDED"
+        string status "INITIATED, PENDING, AUTHORIZED, CAPTURED, DECLINED, FAILED, VOIDED, PARTIALLY_REFUNDED, REFUNDED"
         string customer_reference
         string customer_email
         string error_code
@@ -152,10 +152,13 @@ erDiagram
 stateDiagram-v2
     [*] --> INITIATED: Request Received
     INITIATED --> PENDING: Lock Acquired & Gateway Request Dispatched
+    INITIATED --> DECLINED: Pre-Auth Soft / Hard Decline
+    INITIATED --> FAILED: Validation / Lock Contention / Gateway Unavailable
+    
     PENDING --> AUTHORIZED: 2-Step Auth Successful (Funds Reserved)
     PENDING --> CAPTURED: 1-Step Sale Successful (Synchronous or Webhook)
-    PENDING --> FAILED: Hard Decline / All Cascades Exhausted
-    INITIATED --> FAILED: Validation / Lock Contention / Gateway Unavailable
+    PENDING --> DECLINED: Soft/Hard Decline (Cascades Exhausted)
+    PENDING --> FAILED: Gateway Timeout / System Exception
 
     AUTHORIZED --> CAPTURED: Capture Request Received
     AUTHORIZED --> VOIDED: Void / Cancel Authorization
@@ -165,17 +168,19 @@ stateDiagram-v2
     PARTIALLY_REFUNDED --> REFUNDED: Total Amount Refunded
     CAPTURED --> REFUNDED: Full Refund Executed
 
+    DECLINED --> [*]
     FAILED --> [*]
     VOIDED --> [*]
     REFUNDED --> [*]
 ```
 
 ### State Definitions
-- **`INITIATED`**: Payment intent validated and stored locally, prior to external network call.
+- **`INITIATED`**: Payment intent created and validated locally, prior to external network call.
 - **`PENDING`**: Request in-flight to external payment gateway (or waiting for customer completion on hosted web/QR/blockchain).
 - **`AUTHORIZED`**: Funds reserved on cardholder account (pre-auth). Requires capture step.
 - **`CAPTURED`**: Settlement confirmed. Transaction is successful and irreversible except via refund.
-- **`FAILED`**: Explicit terminal decline, network timeout exceeding retry limits, or un-cascadable error.
+- **`DECLINED`**: Transaction declined by acquirer or issuing bank (insufficient funds, do not honor, expired card).
+- **`FAILED`**: Network timeout, unhandled gateway error, or system-level exception.
 - **`VOIDED`**: Prior authorization cancelled before settlement.
 - **`PARTIALLY_REFUNDED`**: Portion of original captured amount refunded ($refunded < $captured).
 - **`REFUNDED`**: Full original captured amount refunded ($refunded == $captured).
@@ -187,11 +192,11 @@ stateDiagram-v2
 ```sql
 -- Enums
 CREATE TYPE payment_channel_enum AS ENUM (
-    'CARD_PRESENT', 'WEB_PAY', 'TOKEN_PAY', 'QR', 'APM_INSTANT', 'CRYPTO'
+    'CARD_PRESENT', 'WEB_PAY', 'TOKEN_PAY', 'QR', 'APM_INSTANT', 'CRYPTO', 'DIGITAL_WALLET'
 );
 
 CREATE TYPE transaction_status_enum AS ENUM (
-    'INITIATED', 'PENDING', 'AUTHORIZED', 'CAPTURED', 
+    'INITIATED', 'PENDING', 'AUTHORIZED', 'CAPTURED', 'DECLINED',
     'FAILED', 'VOIDED', 'PARTIALLY_REFUNDED', 'REFUNDED'
 );
 

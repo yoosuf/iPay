@@ -123,11 +123,10 @@ HS Payment Services incorporates **Smart Dunning**:
 
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/api/v1/subscriptions/plans` | Create a recurring billing plan |
-| `POST` | `/api/v1/subscriptions` | Create a new subscription for a customer token |
-| `GET` | `/api/v1/subscriptions/:ref` | Retrieve subscription status, current period, and invoices |
-| `PATCH`| `/api/v1/subscriptions/:ref/upgrade` | Upgrade/downgrade subscription tier with automatic proration |
-| `POST` | `/api/v1/subscriptions/:ref/cancel` | Cancel subscription (immediate or at period end) |
+| `POST` | `/api/v1/subscriptions` | Create a new recurring subscription for a customer token |
+| `GET`  | `/api/v1/subscriptions/:id` | Retrieve subscription details, current status, and next billing date |
+| `POST` | `/api/v1/subscriptions/:id/bill-now` | Manually trigger a subscription billing / renewal cycle |
+| `POST` | `/api/v1/subscriptions/:id/cancel` | Cancel subscription |
 
 ---
 

@@ -2,7 +2,7 @@
 
 Welcome to **HS Payment Services** (`hs_payment_engine`), the universal, high-conversion payment orchestration microservice. This repository is architected for autonomous multi-agent engineering.
 
-## 1. Complete 12-Document Specification Suite
+## 1. Complete 13-Document Specification Suite
 All technical specifications and system designs are located in `docs/`:
 - `01_ARCHITECTURE_OVERVIEW.md`: Universal Hexagonal architecture, ports & adapters, component topology.
 - `02_DOMAIN_MODEL_AND_DATABASE_SCHEMA.md`: Universal ER models, transaction state machines, PostgreSQL 16 DDL.
@@ -16,6 +16,7 @@ All technical specifications and system designs are located in `docs/`:
 - `10_DISPUTES_FRAUD_PREVENTION_AND_CHARGEBACKS.md`: Dynamic 3DS2 liability shift, Ethoca/Verifi pre-chargeback alerts, and dispute representment.
 - `11_GATEWAY_INTEGRATION_AND_PAYMENT_SETUP_GUIDE.md`: Developer guide for adding new gateway adapters, merchant onboarding, credentials, SAQ-A tokenization, and testing runbook.
 - `12_PRODUCTION_ROLLOUT_AND_OPERATIONS_RUNBOOK.md`: Zero-downtime deployment, Kubernetes manifests, secrets provisioning, Prometheus metrics, and emergency incident procedures.
+- `13_STATE_MACHINE_IMPROVEMENTS_AND_WORKFLOW_ORCHESTRATION.md`: Pure function statecharts (SCXML), hierarchical sub-states, and durable distributed workflow sagas.
 
 ## 2. Dedicated Agentic Skills
 Specialized skills are available in `.agents/skills/`:

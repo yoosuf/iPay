@@ -136,8 +136,8 @@ erDiagram
 
 | Method | Path | Description |
 |---|---|---|
-| `GET`  | `/api/v1/payouts/wallets/:accountId` | Retrieve wallet balances (available, pending, reserved) |
-| `POST` | `/api/v1/payouts/recipients/kyc` | Verify vendor/creator payout banking or crypto details |
+| `GET`  | `/api/v1/ledger/accounts/:accountCode/balance` | Retrieve real-time double-entry ledger balance and available payout funds |
+| `POST` | `/api/v1/ledger/accounts/:accountCode/payouts` | Disburse creator payout funds to external destination rail (LOCAL_BANK, SEPA, CRYPTO_USDT, PAYPAL) |
 
 ---
 

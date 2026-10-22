@@ -29,11 +29,11 @@ The service uses Node.js `AsyncLocalStorage` via a NestJS Interceptor. Once auth
 
 ## 2. Universal Authentication Strategies
 
-| Method | Target Audience | Mechanism | Lifecycle |
-|---|---|---|---|
-| **OAuth2 Client Credentials** | Backend Microservices & Enterprise Systems | `POST /api/v1/oauth2/token` with `client_id` + `client_secret` → Signed JWT | 1 hour TTL |
-| **API Keys** | Server-to-Server Integrations | `X-API-Key: sk_live_...` verified against SHA-256 hashed keys in DB | Revocable, scoped permissions |
-| **Signed Ephemeral Session Tokens** | Client Frontend Checkouts, Mobile SDKs & Widgets | Ephemeral HMAC-SHA256 signed token generated on backend, passed to frontend | 15 minute TTL |
+| Method | Target Audience | Mechanism | Lifecycle | Status |
+|---|---|---|---|:---:|
+| **API Keys (`X-API-Key`)** | Server-to-Server Integrations & Inbound Merchant Requests | `X-API-Key: sk_live_...` verified against hashed tenant records, sets `AsyncLocalStorage` tenant scope | Revocable, scoped permissions | ✅ Active |
+| **Bearer Tokens (`Authorization`)** | Consuming microservices & ERP backends | `Authorization: Bearer <token>` scoped to tenant context | Configurable TTL | ✅ Supported |
+| **Signed Ephemeral Session Tokens** | Client Frontend Checkouts, Mobile SDKs & Hosted Pages | Ephemeral session ID created via `POST /api/v1/checkout/sessions` passed to checkout frames | 30 minute TTL | ✅ Active |
 
 ---
 

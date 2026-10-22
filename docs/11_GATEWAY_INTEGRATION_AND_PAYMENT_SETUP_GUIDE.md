@@ -62,15 +62,15 @@ export class AdyenGatewayAdapter implements IPaymentGatewayAdapter {
     this.logger.log(`[ADYEN] Initiating sale: ref=${request.transactionReference}, amount=${request.amount} ${request.currency}`);
 
     try {
-      // 1. Prepare provider-specific payload
+      // 1. Resolve merchant credentials (decrypted from PostgreSQL gateway_configs or env)
       const apiKey = request.credentials?.apiKey || process.env.ADYEN_API_KEY;
       const merchantAccount = request.credentials?.merchantId || process.env.ADYEN_MERCHANT_ACCOUNT;
 
-      // In real implementation: call Adyen Checkout API via axios / Adyen SDK
+      // In real implementation: call Adyen Checkout API via HTTP client or official SDK
       // const response = await this.client.payments({ ... });
 
       // Simulated Response:
-      const isSuccess = request.amount !== 49.05; // Simulate decline on specific amount for testing
+      const isSuccess = request.amount !== 49.05; // Simulate soft decline on specific amount for cascading test
 
       if (isSuccess) {
         return {
@@ -91,9 +91,9 @@ export class AdyenGatewayAdapter implements IPaymentGatewayAdapter {
       return {
         success: false,
         status: 'DECLINED',
-        normalizedErrorCode: NormalizedErrorCode.CARD_DECLINED,
+        normalizedErrorCode: NormalizedErrorCode.DO_NOT_HONOR,
         normalizedErrorMessage: 'Adyen refused transaction: Refused / Bank decline',
-        isCascadable: true, // Trigger cascading fallback!
+        isCascadable: true, // Triggers real-time cascading fallback!
         rawResponseCode: 'Refused',
         rawResponseMessage: 'Transaction refused by issuing bank',
       };
@@ -122,7 +122,6 @@ export class AdyenGatewayAdapter implements IPaymentGatewayAdapter {
     // Implement HMAC-SHA256 signature verification for Adyen notifications
     const signature = headers['hmacsignature'];
     if (!signature) return false;
-    // Compute HMAC with secret and compare
     return true;
   }
 }
@@ -154,12 +153,19 @@ Add the new adapter to [`GatewaysModule`](../src/modules/gateways/gateways.modul
 constructor(
   mockAdapter: MockGatewayAdapter,
   stripeAdapter: StripeGatewayAdapter,
+  paypalAdapter: PayPalGatewayAdapter,
+  checkoutAdapter: CheckoutGatewayAdapter,
+  nuveiAdapter: NuveiGatewayAdapter,
+  ccbillAdapter: CCBillGatewayAdapter,
+  pixAdapter: PixGatewayAdapter,
+  cryptoAdapter: CryptoGatewayAdapter,
   adyenAdapter: AdyenGatewayAdapter, // Injected here
-  // ...
+  tillAdapter?: TillGatewayAdapter,
 ) {
   this.registerAdapter(mockAdapter);
   this.registerAdapter(stripeAdapter);
   this.registerAdapter(adyenAdapter); // Registered!
+  // ...
 }
 ```
 
@@ -211,6 +217,7 @@ describe('AdyenGatewayAdapter', () => {
 
     expect(res.success).toBe(false);
     expect(res.isCascadable).toBe(true);
+    expect(res.normalizedErrorCode).toBe(NormalizedErrorCode.DO_NOT_HONOR);
   });
 });
 ```
@@ -312,23 +319,40 @@ ENCRYPTION_MASTER_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789
 
 ---
 
-### Step 3: Configure Smart Routing Cascades
+### Step 3: Configure Smart Routing Cascades via Strategy Pattern (OCP)
 
-In [`SmartRoutingService`](../src/modules/routing/smart-routing.service.ts), adjust the routing chain based on merchant vertical and geography:
+The routing engine uses the **Strategy Pattern** (`IRoutingRuleStrategy`). Rules are evaluated in priority order without mutating core routing logic:
 
 ```typescript
-if (isCreatorPlatform) {
-  // High-conversion creator/media routing: CCBILL -> CHECKOUT -> STRIPE -> NUVEI
-  initialChain = ['CCBILL', 'CHECKOUT', 'STRIPE', 'NUVEI'];
-  ruleMatched = 'RULE_CREATOR_HIGH_CONVERSION';
-} else if (isEeaOrUk) {
-  // Domestic EU card routing (optimizes interchange & reduces PSD2 decline)
-  initialChain = ['CHECKOUT', 'STRIPE', 'NUVEI'];
-  ruleMatched = 'RULE_EUROPE_DOMESTIC';
-} else {
-  // Global Tier-1 card routing with fallback
-  initialChain = ['STRIPE', 'CHECKOUT', 'NUVEI', 'MOCK'];
-  ruleMatched = 'RULE_GLOBAL_REST_OF_WORLD';
+// src/modules/routing/strategies/routing-strategies.ts
+// Priority 0:  ExplicitProviderStrategy      (checks metadata.preferredGateway)
+// Priority 10: DigitalWalletStrategy         (Apple Pay / Google Pay -> STRIPE -> CHECKOUT -> NUVEI)
+// Priority 20: CryptoDirectStrategy          (CRYPTO -> USDT / USDC direct rails)
+// Priority 30: PixInstantStrategy            (PIX -> CHECKOUT -> STRIPE)
+// Priority 40: CreatorPlatformStrategy       (CCBILL -> CHECKOUT -> STRIPE -> NUVEI)
+// Priority 50: RegionalDomesticStrategy      (Domestic EEA/UK cards -> CHECKOUT -> STRIPE -> NUVEI)
+// Priority 100: GlobalDefaultStrategy        (Tier-1 cards -> STRIPE -> CHECKOUT -> NUVEI -> MOCK)
+```
+
+To add a custom merchant or VIP routing rule:
+```typescript
+@Injectable()
+export class CustomVipMerchantStrategy implements IRoutingRuleStrategy {
+  readonly priority = 5;
+
+  canHandle(request: GatewaySaleRequest): boolean {
+    return request.merchantAccountCode === 'MA_VIP_MERCHANT';
+  }
+
+  resolve(request: GatewaySaleRequest): RoutingPlan {
+    return {
+      primaryGatewayCode: 'CHECKOUT',
+      fallbackChain: ['STRIPE', 'NUVEI'],
+      reason: 'VIP custom acquirer chain with lowest interchange rates',
+      ruleMatched: 'RULE_VIP_MERCHANT_CHAIN',
+      require3DS: false,
+    };
+  }
 }
 ```
 

@@ -18,7 +18,7 @@ Designed from the ground up to power **any application type**—including **Glob
 
 ---
 
-## 2. The 12-Document Specification Map
+## 2. The 13-Document Specification Map
 
 | # | Document | Purpose & Key Topics |
 |---|---|---|
@@ -34,6 +34,7 @@ Designed from the ground up to power **any application type**—including **Glob
 | **10** | [10_DISPUTES_FRAUD_PREVENTION_AND_CHARGEBACKS.md](docs/10_DISPUTES_FRAUD_PREVENTION_AND_CHARGEBACKS.md) | Multi-tier fraud defense, dynamic 3DS2 liability shift, Ethoca/Verifi pre-chargeback alerts, and dispute representment. |
 | **11** | [11_GATEWAY_INTEGRATION_AND_PAYMENT_SETUP_GUIDE.md](docs/11_GATEWAY_INTEGRATION_AND_PAYMENT_SETUP_GUIDE.md) | Step-by-step developer guide for adding new gateway adapters, merchant onboarding, credentials, SAQ-A tokenization, and testing runbook. |
 | **12** | [12_PRODUCTION_ROLLOUT_AND_OPERATIONS_RUNBOOK.md](docs/12_PRODUCTION_ROLLOUT_AND_OPERATIONS_RUNBOOK.md) | Zero-downtime deployment, Kubernetes manifests, secrets provisioning, Prometheus metrics, and emergency incident procedures. |
+| **13** | [13_STATE_MACHINE_IMPROVEMENTS_AND_WORKFLOW_ORCHESTRATION.md](docs/13_STATE_MACHINE_IMPROVEMENTS_AND_WORKFLOW_ORCHESTRATION.md) | Architectural roadmap for elevating the payment FSM to hierarchical statecharts (SCXML), pure deterministic transitions, and durable distributed sagas. |
 
 ---
 

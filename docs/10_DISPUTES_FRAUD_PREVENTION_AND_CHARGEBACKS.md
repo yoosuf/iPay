@@ -124,10 +124,9 @@ erDiagram
 
 | Method | Path | Description |
 |---|---|---|
-| `GET`  | `/api/v1/disputes` | List all open disputes across all acquirers with filtering |
-| `GET`  | `/api/v1/disputes/:disputeRef` | Retrieve dispute details, cardholder claim, and deadline |
-| `POST` | `/api/v1/disputes/:disputeRef/evidence` | Submit automated evidence pack for representment |
-| `GET`  | `/api/v1/disputes/metrics/ratio` | Monitor live chargeback ratio vs. Visa/Mastercard 0.9% threshold |
+| `POST` | `/api/v1/disputes/alerts` | Ingest real-time pre-chargeback alerts from Ethoca/Verifi for automatic deflection refunds |
+| `POST` | `/api/v1/disputes/:id/evidence` | Submit compelling evidence (receipts, IP logs, 3DS liability shift token) to dispute arbitration |
+| `GET`  | `/api/v1/disputes/:ref` | Retrieve dispute details, cardholder claim, and status by dispute reference |
 
 ---
 
