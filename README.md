@@ -1,4 +1,4 @@
-# HS Payment Services — Universal Architecture & Solution Suite
+# iPay Payment Services — Universal Architecture & Solution Suite
 
 Welcome to the AI Specification and Architecture Suite for **HS Payment Services** (`hs_payment_engine`), a modern, high-performance, and application-agnostic **Universal Payment Orchestration & Processing Engine** built with [NestJS](https://nestjs.com/) and TypeScript.
 
