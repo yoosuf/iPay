@@ -26,8 +26,8 @@
     "@nestjs/event-emitter": "^2.1.1",
     "@nestjs/platform-express": "^10.3.8",
     "@nestjs/swagger": "^7.3.1",
-    "@nestjs/terminus": "^10.2.3",
-    "@nestjs/typeorm": "^10.0.2",
+    "@nestjs/terminus": "^12.2.1",
+    "@nestjs/typeorm": "^12.0.3",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
     "ioredis": "^5.4.1",
@@ -37,8 +37,8 @@
     "pino-pretty": "^11.0.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
-    "typeorm": "^0.3.20",
-    "uuid": "^9.0.1"
+    "typeorm": "^1.1.4",
+    "uuid": "^14.0.3"
   },
   "devDependencies": {
     "@nestjs/cli": "^10.3.2",
